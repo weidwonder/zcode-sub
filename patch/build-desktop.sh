@@ -66,7 +66,7 @@ if [[ ! -x "$NODE_BIN" ]]; then
       if curl -fSL --retry 2 -o "$TMPDIR_DL/$TARBALL" "$url"; then ok=1; break; fi
       log "下载失败（${mirror}），尝试下一个镜像"
     done
-    [[ $ok -eq 1 ]] || die "两个镜像都下载失败；请手动下载 $TARBALL 解压到 $TOOLCHAIN_ROOT/ 后重跑"
+    [[ $ok -eq 1 ]] || die "两个镜像都下载失败；请手动下载 $TARBALL 解压到 $TOOLCHAIN_ROOT/ 并把目录改名为 node-v$NODE_VERSION 后重跑"
     tar -xzf "$TMPDIR_DL/$TARBALL" -C "$TOOLCHAIN_ROOT"
     # 官方包解压目录带 -darwin-arm64 后缀，统一成 node-v<版本>
     rm -rf "$TOOLCHAIN_ROOT/node-v$NODE_VERSION"
