@@ -10,6 +10,9 @@
 
 ### 修复
 
+- 补丁版 ZCode：经本机任务 API 派任务后残留大量 zcode-cli 进程。API 自动打开的 workspace 空闲 5 分钟且无未完成任务时，回收其 agent 进程（标签保留，下次请求惰性重启）；`patch/series` 追加对应两个提交（`ef428813`、`f9436a8c`），需重新构建安装补丁版生效。
+- `patch/build-desktop.sh` 自动下载 Node 工具链后解压目录名（`node-v<版本>-darwin-arm64`）与脚本期望（`node-v<版本>`）不一致导致构建失败，解压后统一改名。
+
 - `zcode-sub models` 不带 `--cwd` 时不再发出注定失败的请求：契约要求 `GET /api/models` 必带 workspacePath（真 ZCode 缺参回 400），此前 CLI 传 undefined 导致报错误导（`zcode_send_failed: …模型列表查询失败`）。现在 `--cwd` 缺失或非绝对路径在本地报用法错误（exit 1，`用法：zcode-sub models --cwd <工作区绝对路径> [--json]`）；usage 行与两份 README 命令表同步改为必填写法，`--model` 格式错误、api 层 `zcode_model_invalid` 的「查可选值」脱困指引与 skill 排障表同步为带 `--cwd` 的可执行用法，假测试服务器按契约对缺参回 `400 bad_request`。
 
 ### 不兼容

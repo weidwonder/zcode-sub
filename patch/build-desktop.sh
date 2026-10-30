@@ -68,6 +68,9 @@ if [[ ! -x "$NODE_BIN" ]]; then
     done
     [[ $ok -eq 1 ]] || die "两个镜像都下载失败；请手动下载 $TARBALL 解压到 $TOOLCHAIN_ROOT/ 后重跑"
     tar -xzf "$TMPDIR_DL/$TARBALL" -C "$TOOLCHAIN_ROOT"
+    # 官方包解压目录带 -darwin-arm64 后缀，统一成 node-v<版本>
+    rm -rf "$TOOLCHAIN_ROOT/node-v$NODE_VERSION"
+    mv "$TOOLCHAIN_ROOT/node-v$NODE_VERSION-darwin-arm64" "$TOOLCHAIN_ROOT/node-v$NODE_VERSION"
     [[ -x "$NODE_BIN" ]] || die "解压后仍未找到 $NODE_BIN"
   fi
 fi
