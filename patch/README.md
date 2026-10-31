@@ -29,7 +29,7 @@
 
 ## 流程一：首次替换（推荐 Preview 并存）
 
-先准备带补丁的 ZCode 源码（`build-desktop.sh` 只构建传入的目录，不会自己打补丁）：`git clone -b feat/local-task-api https://github.com/weidwonder/ZCode <ZCode 源码目录>`——上游 3.16.2（`3c5b2276`）加 `patch/series` 的五个补丁提交。上游发新版后怎么跟上见流程二。
+先准备带补丁的 ZCode 源码（`build-desktop.sh` 只构建传入的目录，不会自己打补丁）：`git clone -b feat/local-task-api https://github.com/weidwonder/ZCode <ZCode 源码目录>`——上游 3.16.2（`3c5b2276`）加 `patch/series` 的六个补丁提交。上游发新版后怎么跟上见流程二。
 
 ```bash
 cd <zcode-sub 仓库目录>

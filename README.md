@@ -37,7 +37,7 @@ ZCode 拉起 zcode-sub mcp ──reply_to_parent──▶ 信箱文件（wait �
 
 ## 安装
 
-**补丁从哪来**：「本机任务 API」是本仓维护的 ZCode 补丁，五个提交维护在 fork 分支 [weidwonder/ZCode@feat/local-task-api](https://github.com/weidwonder/ZCode/tree/feat/local-task-api)（基于上游 [zai-org/ZCode](https://github.com/zai-org/ZCode) 3.16.2，提交清单固化在 [`patch/series`](patch/series)）。上游不接受外部 PR；如果上游将来提供兼容本机任务 API 契约 v2 的功能（`zcode-sub setup` 健康检查通过），直接用官方版即可，不必自行构建。
+**补丁从哪来**：「本机任务 API」是本仓维护的 ZCode 补丁，六个提交维护在 fork 分支 [weidwonder/ZCode@feat/local-task-api](https://github.com/weidwonder/ZCode/tree/feat/local-task-api)（基于上游 [zai-org/ZCode](https://github.com/zai-org/ZCode) 3.16.2，提交清单固化在 [`patch/series`](patch/series)）。上游不接受外部 PR；如果上游将来提供兼容本机任务 API 契约 v2 的功能（`zcode-sub setup` 健康检查通过），直接用官方版即可，不必自行构建。
 
 ### 1. 取代码，装 CLI
 
