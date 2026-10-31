@@ -10,6 +10,7 @@
 
 ### 修复
 
+- 补丁版 ZCode：回收路径补日志（`local task api: reclaim scheduled / deferred / released`），便于排查 workspace 未回收的原因；`patch/series` 追加提交 `04442b1b`。
 - 补丁版 ZCode：经本机任务 API 派任务后残留大量 zcode-cli 进程。API 自动打开的 workspace 空闲 5 分钟且无未完成任务时，回收其 agent 进程（标签保留，下次请求惰性重启）；`patch/series` 追加对应两个提交（`ef428813`、`f9436a8c`），需重新构建安装补丁版生效。
 - `patch/build-desktop.sh` 自动下载 Node 工具链后解压目录名（`node-v<版本>-darwin-arm64`）与脚本期望（`node-v<版本>`）不一致导致构建失败，解压后统一改名。
 
