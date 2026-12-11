@@ -32,12 +32,12 @@ ZCode 拉起 zcode-sub mcp ──reply_to_parent──▶ 信箱文件（wait �
 | macOS arm64 | ZCode 桌面版与补丁构建工具链只在 mac arm64 验证过 |
 | Node ≥ 22 | zcode-sub 的唯一运行时 |
 | git、Xcode Command Line Tools | 构建补丁版 ZCode 用（native 依赖要编译） |
-| 补丁版 ZCode 桌面版（同机） | 带「本机任务 API」，基于 ZCode 3.16.2；安装步骤见下 |
+| 补丁版 ZCode 桌面版（同机） | 带「本机任务 API」，基于上游 ZCode（基线版本见[依赖声明的上游快照行](engineering-context/dependencies/ZCode.md)）；安装步骤见下 |
 | Claude Code | 可选——不装也能当普通 CLI 用；装上 skill 才有「子代理」完整体验 |
 
 ## 安装
 
-**补丁从哪来**：「本机任务 API」是本仓维护的 ZCode 补丁，六个提交维护在 fork 分支 [weidwonder/ZCode@feat/local-task-api](https://github.com/weidwonder/ZCode/tree/feat/local-task-api)（基于上游 [zai-org/ZCode](https://github.com/zai-org/ZCode) 3.16.2，提交清单固化在 [`patch/series`](patch/series)）。上游不接受外部 PR；如果上游将来提供兼容本机任务 API 契约 v2 的功能（`zcode-sub setup` 健康检查通过），直接用官方版即可，不必自行构建。
+**补丁从哪来**：「本机任务 API」是本仓维护的 ZCode 补丁，补丁提交维护在 fork 的稳定分支 [weidwonder/ZCode@feat/local-task-api](https://github.com/weidwonder/ZCode/tree/feat/local-task-api)（每次上游发版后 rebase 到上游 [zai-org/ZCode](https://github.com/zai-org/ZCode) 新版；[`patch/series`](patch/series) 只指向这条分支）。上游不接受外部 PR；如果上游将来提供兼容本机任务 API 契约 v2 的功能（`zcode-sub setup` 健康检查通过），直接用官方版即可，不必自行构建。
 
 ### 1. 取代码，装 CLI
 
@@ -59,8 +59,8 @@ patch/build-desktop.sh ~/src/ZCode    # mac arm64 构建，默认 Preview 身份
 patch/install-desktop.sh ~/src/ZCode/packages/desktop/dist/mac-arm64/'ZCode Preview.app'
 ```
 
-- 装出来的是 `/Applications/ZCode Preview.app`，与正式版 ZCode 并存、共享登录态与历史任务；正式版不动。
-- 首次构建会把 Node 24.14.0 工具链（约 40 MB）下载到 `~/.cache/zcode-sub/toolchains/`，不改全局 Node；之后还要装 pnpm 与 ZCode 的依赖。
+- 装出来的是 `/Applications/ZCode Preview.app`，与正式版 ZCode 并存、共享登录态与历史任务；正式版不动。凭据改用钥匙串（`enc:v2`）的 ZCode 版本起，凭据加密密钥放在 macOS 钥匙串（见[凭据事实卡](engineering-context/dependencies/ZCode/凭据与登录态.md)），打开时可能弹钥匙串访问确认，选「始终允许」；读不到已绑定的钥匙串密钥时 ZCode 会备份并清空已保存的登录、需要重新登录（细节与未真机复核的部分见 [patch/README.md](patch/README.md)「已知风险与限制」）。
+- 首次构建会把上游 `mise.toml` 指定版本的 Node 工具链（约 40 MB）下载到 `~/.cache/zcode-sub/toolchains/`，不改全局 Node；之后还要装 pnpm 与 ZCode 的依赖。
 - 想跟随上游新版本自己打补丁、或改用 production 身份原地替换，见 [patch/README.md](patch/README.md)（流程二「上游更新」、变体「production 原地替换」）。
 
 ### 3. 接通 zcode-sub 与 ZCode
@@ -229,11 +229,11 @@ zcode-sub send refactor "停，先只改 api.js，别动测试" --interrupt
   - `patch/backup-zcode-data.sh` — 用户数据目录（~/.zcode）备份（SQLite 在线备份 + manifest/sha256）
   - `patch/build-desktop.sh` — mac arm64 构建（Node/pnpm 工具链自举到 `<家目录>/.cache/zcode-sub/toolchains/`，`ZCODE_TOOLCHAIN_ROOT` 可改，见 [patch/README.md](patch/README.md)「环境变量」；不动全局）
   - `patch/install-desktop.sh` / `patch/rollback-desktop.sh` — 应用目录（/Applications）安装替换与回退（用户本人运行；旧包只 mv 不删）
-  - `patch/sync-upstream.sh` — fetch 上游 → `local/patched-<短SHA>` 分支 → 按 `patch/series` 净提交 cherry-pick → typecheck/lint
+  - `patch/sync-upstream.sh` — fetch 上游与 fork → `local/patched-<短SHA>` 分支 → cherry-pick `patch/series` 所指补丁分支上的提交 → typecheck/lint → 跑补丁改动过的测试
   - `patch/verify-migration-checksums.mjs` — 迁移账本 checksum 门检（替换安装前必跑）
-  - `patch/series` — 补丁净提交清单（SHA 行 / `#` 注释 / `!` 自定义校验行）
+  - `patch/series` — 补丁来源：一行 `branch <远端>/<分支>`（提交运行时按 merge-base 算出）
   - `docs/` — spec 与调查报告（[索引](docs/index.md)）；`engineering-context/` — 代码事实层与上游 ZCode 的依赖声明
-- 工具链边界：不在本仓修改上游 ZCode 源码（补丁提交在 ZCode fork 的 feat/local-task-api 分支上维护，经 `patch/series` 固化）；不做数据自动回滚（备份与校验有，覆盖用户数据的动作不代做）；不做 Windows/Linux 构建；不做签名与公证。
+- 工具链边界：不在本仓修改上游 ZCode 源码（补丁提交在 ZCode fork 的 feat/local-task-api 稳定分支上维护，`patch/series` 指向它）；不做数据自动回滚（备份与校验有，覆盖用户数据的动作不代做）；不做 Windows/Linux 构建；不做签名与公证。
 
 ## 开发
 
@@ -252,4 +252,4 @@ scripts/smoke-real-zcode.sh    # 真机冒烟（需 ZCode 已装补丁并完成�
 
 ## 许可证
 
-[Apache-2.0](LICENSE)。`patch/` 工具链构建的上游 ZCode 本身也是 Apache-2.0（[zai-org/ZCode](https://github.com/zai-org/ZCode)）；补丁以提交清单（`patch/series`）引用，不复制上游代码。
+[Apache-2.0](LICENSE)。`patch/` 工具链构建的上游 ZCode 本身也是 Apache-2.0（[zai-org/ZCode](https://github.com/zai-org/ZCode)）；补丁以 fork 分支引用（`patch/series`），不复制上游代码。

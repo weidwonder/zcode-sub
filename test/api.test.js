@@ -880,24 +880,24 @@ test("事件字段：turn.started 带 turnId（每任务自增），input.queued
   );
 });
 
-test("resetEventSeq：游标回退——旧 after 查询返回空且 nextSeq=0，挂起长轮询被唤醒", async () => {
+test("resetEventSeq：旧游标超出当前缓冲 → {resync:true}，挂起长轮询被唤醒；after=0 重新跟随", async () => {
   const { taskId } = await createTask(config, { workspacePath: "/w9", prompt: "p" });
   await sendMessage(config, taskId, "第一句"); // seq=1
   const page0 = await getEvents(config, taskId, 0, 0);
   assert.equal(page0.nextSeq, 1);
 
-  // 挂起中的长轮询（after=99）被 resetEventSeq 唤醒，返回空页且游标回退到 0
-  const pending = getEvents(config, taskId, 99, 5000);
+  // 挂起中的长轮询（after=1）被 resetEventSeq 唤醒：after 已超出清空后的缓冲 → resync
+  const pending = getEvents(config, taskId, 1, 5000);
   await new Promise((resolve) => setTimeout(resolve, 50)); // 让长轮询先挂上
   fake.resetEventSeq(taskId);
   const t0 = Date.now();
   const page1 = await pending;
   assert.ok(Date.now() - t0 < 2000, `resetEventSeq 应唤醒挂起的长轮询，实际等了 ${Date.now() - t0}ms`);
-  assert.deepEqual(page1, { events: [], nextSeq: 0 });
+  assert.deepEqual(page1, { resync: true });
 
-  // 旧游标直接查：空页、nextSeq=0（不是停在旧值 1）
-  const page2 = await getEvents(config, taskId, 1, 0);
-  assert.deepEqual(page2, { events: [], nextSeq: 0 });
+  // 旧游标直接查同样 resync（服务端不回比 after 小的 nextSeq）；after=0 重新跟随
+  assert.deepEqual(await getEvents(config, taskId, 1, 0), { resync: true });
+  assert.deepEqual(await getEvents(config, taskId, 0, 0), { events: [], nextSeq: 0 });
 });
 
 test("ZCODE_SUB_DEBUG=1：debug.log 记请求行（不含 body 与 token），网络失败记 ERR", async () => {

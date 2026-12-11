@@ -1,36 +1,28 @@
 #!/usr/bin/env bash
 # 用开源 ZCode 源码构建 mac arm64 桌面安装包（补丁版）。
-# 工具链：Node 24.14.0 解压到 <家目录>/.cache/zcode-sub/toolchains（ZCODE_TOOLCHAIN_ROOT 可改，不动全局）；
+# 工具链：Node 与 pnpm 版本取源码仓库根 mise.toml 的 [tools]（读不到即报错退出），Node 解压到
+#         <家目录>/.cache/zcode-sub/toolchains（ZCODE_TOOLCHAIN_ROOT 可改，不动全局）；
 # 身份：--identity preview（默认，ZCode Preview.app 与正式版并存）| production（ZCode.app 原地替换用）。
 # 产物：--no-dmg 跳过 DMG 只出 zip（受限沙箱内 hdiutil 必败时用）。
-# 环境变量依据（源码 3.16.2）：
-#   packages/desktop/scripts/desktop-product-identity.mjs:59-68  ZCODE_ENV=production + ZCODE_PREVIEW_IDENTITY=1 → Preview 身份连生产后端
-#   scripts/build-time-config.mjs:44-47                          ZCODE_AUTO_UPDATE 置 0 关闭自动更新（构建期注入）
-#   packages/desktop/scripts/bundle.mjs:700-745                  bundle:desktop = prepare → build → electron-builder → 校验 → 审计
+# 环境变量依据（上游源码，事实卡 engineering-context/dependencies/ZCode/构建身份与打包.md）：
+#   packages/desktop/scripts/desktop-product-identity.mjs#resolveDesktopProductFlavor  ZCODE_ENV=production + ZCODE_PREVIEW_IDENTITY=1 → Preview 身份连生产后端
+#   scripts/build-time-config.mjs#resolveBuildTimeConfig                               ZCODE_AUTO_UPDATE 置 0 关闭自动更新（构建期注入）
+#   packages/desktop/scripts/bundle.mjs#main                                           bundle:desktop = prepare → build → electron-builder → 校验 → 审计
 set -euo pipefail
 
+PATCH_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=lib.sh
+source "$PATCH_DIR/lib.sh"   # log / die / ensure_writable / mise_tool_version
 SRC="${1:-}"
 IDENTITY="preview"
 DRY_RUN=0
 SKIP_INSTALL=0
 NO_DMG=0
-NODE_VERSION="24.14.0"
 TOOLCHAIN_ROOT="${ZCODE_TOOLCHAIN_ROOT:-${ZCODE_REAL_HOME:-$HOME}/.cache/zcode-sub/toolchains}"
 NODE_MIRRORS=(
   "https://registry.npmmirror.com/-/binary/node"
   "https://nodejs.org/dist"
 )
-
-log() { printf '[patch] %s\n' "$*"; }
-die() { log "错误：$*"; exit 1; }
-
-# ---- 写权限预检（受限环境给 dwc grant 提示，不绕过）----
-ensure_writable() { # $1=将写入的目录 $2=用途
-  local d="$1"
-  if ! mkdir -p "$d" 2>/dev/null || [[ -e "$d" && ! -w "$d" ]]; then
-    die "无权限写入：${d}（$2）。若在 dwc 座位内，请在座位外执行：dwc grant $d"
-  fi
-}
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -39,15 +31,22 @@ while [[ $# -gt 0 ]]; do
     --dry-run) DRY_RUN=1; shift ;;
     --no-dmg) NO_DMG=1; shift ;;
     --skip-install) SKIP_INSTALL=1; shift ;;
-    -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
     *) SRC="$1"; shift ;;
   esac
 done
 [[ "$IDENTITY" == "preview" || "$IDENTITY" == "production" ]] || die "--identity 只支持 preview|production，收到：$IDENTITY"
-[[ -n "$SRC" ]] || { sed -n '2,9p' "$0"; echo "用法：$0 <ZCode源码目录> [--identity preview|production] [--skip-install] [--no-dmg] [--dry-run]"; exit 1; }
+[[ -n "$SRC" ]] || { sed -n '2,10p' "$0"; echo "用法：$0 <ZCode源码目录> [--identity preview|production] [--skip-install] [--no-dmg] [--dry-run]"; exit 1; }
 [[ -f "$SRC/package.json" && -f "$SRC/pnpm-workspace.yaml" ]] || die "$SRC 不是 ZCode 源码仓库根（缺 package.json / pnpm-workspace.yaml）"
 
-# ---- Node 24.14.0 工具链 ----
+# ---- 工具链版本（上游 mise.toml [tools] 是唯一来源）----
+NODE_VERSION="$(mise_tool_version node < "$SRC/mise.toml" 2>/dev/null)" \
+  || die "读不到 $SRC/mise.toml 里 [tools] node 的精确版本（x.y.z）；上游若换了版本声明位置，先改 patch/lib.sh 的 mise_tool_version"
+PNPM_VERSION="$(mise_tool_version pnpm < "$SRC/mise.toml" 2>/dev/null)" \
+  || die "读不到 $SRC/mise.toml 里 [tools] pnpm 的精确版本（x.y.z）"
+log "上游工具链要求：Node ${NODE_VERSION}、pnpm ${PNPM_VERSION}（$SRC/mise.toml）"
+
+# ---- Node 工具链 ----
 NODE_BIN="$TOOLCHAIN_ROOT/node-v$NODE_VERSION/bin/node"
 if [[ ! -x "$NODE_BIN" ]]; then
   TARBALL="node-v$NODE_VERSION-darwin-arm64.tar.gz"
@@ -100,8 +99,7 @@ if [[ "$(uname)" == "Darwin" ]]; then
   fi
 fi
 
-# ---- pnpm（要求 10.33.2；本机版本不符或缺席时装到工具链目录，不动全局）----
-PNPM_VERSION="10.33.2"
+# ---- pnpm（版本不符或缺席时装到工具链目录，不动全局）----
 PNPM_HOME_TC="$TOOLCHAIN_ROOT/pnpm-$PNPM_VERSION"
 ensure_pnpm() {
   if command -v pnpm >/dev/null 2>&1 && [[ "$(pnpm --version 2>/dev/null)" == "$PNPM_VERSION" ]]; then

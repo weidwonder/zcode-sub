@@ -2,9 +2,9 @@
 lifecycle: active
 superseded_by: ''
 archived: ''
-last_confirmed: '2026-10-28'
+last_confirmed: '2026-12-11'
 authority_refs:
-  - 'ZCode 3.16.2（origin/main 3c5b2276）打开 3.16.3 数据的降级兼容性结论与证据'
+  - '补丁版打开更新版本写过的数据的降级兼容性结论与证据（§1 证据取自 3.16.2 源码 + 3.16.3 用户库；§0 为 v4.2.0 源码层复核）'
   - '登录态/凭据在 app 替换与 Preview 并存两种形态下的保留结论'
   - '强制升级门的触发条件、当前服务端实测状态与合规规避路径'
 ---
@@ -13,9 +13,27 @@ authority_refs:
 
 > 调查对象：开源 ZCode 源码（`/Users/weidwonder/projects/ZCode`，origin/main 3c5b2276 = 3.16.2，2026-10-20 sync）与用户当前安装（`/Applications/ZCode.app` = 3.16.3，官方签名 8A5X4JJ39T）。
 > 方法边界：只读开源源码 + 用户数据目录元数据 + 只读 SQLite 查询；**未**解包/反编译官方安装包（asar/字节码未触碰）；对生产 API 只发起了客户端启动时的标准配置查询。
-> **时效声明**：所有「用户库当前状态」类结论以 2026-10-27 的库快照为准；上游快照与服务端状态的权威登记处在 `engineering-context/dependencies/ZCode.md` 的状态行（本文与卡片里的具体 SHA/版本号以该行为准）；上游后续 sync 可能改变迁移清单，届时用 `patch/verify-migration-checksums.mjs` 重验。
+> **时效声明**：「结论速览」与 §1–§7 是 2026-10-27 在 3.16.2 源码 + 3.16.3 用户库上做的调查，文中版本号与行号是**验证时的版本**；§0 是 2026-12-11 对当时上游基线（v4.2.0）的源码层复核记录，未真机复核的条目逐条标注。当前上游基线以 `engineering-context/dependencies/ZCode.md` 的状态行为准，基线再变时 §0 也只是历史记录。上游快照与服务端状态的权威登记处在 `engineering-context/dependencies/ZCode.md` 的状态行；上游后续 sync 可能改变迁移清单，届时用 `patch/verify-migration-checksums.mjs` 重验。
+
+## 0. 2026-12-11 上游基线源码层复核记录（v4.2.0）
+
+方法：只读上游 v4.2.0 源码（origin/main 82a618d4，`git show` / `git diff 3c5b2276 origin/main`）+ 对用户库只读跑门检脚本；**未在真机构建、安装或启动 v4.2.0 补丁版**。每条结论的 cite 在对应事实卡（`engineering-context/dependencies/ZCode/`）。
+
+| 问题 | v4.2.0 结论 | 状态 |
+|---|---|---|
+| 数据布局 | 仍为 `<dataBaseDir>/.zcode/v2` + `cli/db/db.sqlite`，与身份无关；Preview 与 production 共享业务数据的官方注释仍在（`desktopRuntimeEnv.ts` host 环境段） | 成立（源码） |
+| 迁移机制 | runner 规则未变（`runner.ts` 未改）；新增会话库 0025–0027、任务索引 0007、项目存储 0008–0011 共 9 条迁移；已应用的冻结 SQL 未改——门检对当时用户库（3.16.2 期账本）结果为无 DIFF、无 EXTRA，新增 9 条为 ABSENT。SKIP-DYN 清单：会话库 0020、0022 与项目存储 0005 沿用 §1.3 的论证（SQL 由函数调用或 `JSON.stringify` 拼出，账本早已应用、此后多版本启动均过 checksum）；会话库 0025_session_permanent_deletion 的 SQL 由 `.map` 拼出，当时账本无记录、不涉及比对。装上 v4.2.0 补丁版后：0025 以 ZCode 能正常启动为 checksum 已过的证据（runner 每次启动都校验，不符即抛 `MigrationChecksumError`），再用 `sqlite3 -readonly ~/.zcode/cli/db/db.sqlite "SELECT type,name FROM sqlite_master WHERE name LIKE 'session_purge%' OR name='session_runtime_presence'"` 对表结构（`session_purge` 表与索引、`session_runtime_presence` 表、`session_purge_*` 触发器）与源码定义核对；其余新增 8 条重跑门检应为 OK | 成立（源码 + 门检实跑）；0025 待装机后按本行核对 |
+| 打开 v4.2.0 写过的数据再回到 3.16.x | 迁移层容忍未知迁移；但**凭据格式变了**（下一行），3.x 读不出 v4.2.0 改写后的凭据，需重新登录 | 需真机验证 |
+| 替换 app 后登录态 | **结论改变**：凭据改用系统钥匙串保存的随机主密钥（`enc:v2:os`），首次读取把 `enc:v1` 迁移为 v2；钥匙串条目的访问控制跟应用签名走，ad-hoc 重签的补丁版与官方签名版交替使用可能弹确认；目录已绑定钥匙串而读取失败时，桌面版备份后清空凭据（需重新登录）。§2.1/§2.2 中「不用钥匙串、与签名无关」只对 3.16.2 成立 | 需真机验证 |
+| 强更门 / 自动更新 | 进入条件未变：强更门只在 production 且已打包时检查，Preview 显式跳过；自动更新 `enabled = production && ZCODE_AUTO_UPDATE_ENABLED`。强更配置请求新增登录 JWT 头，服务端可按身份下发 | 成立（源码）；服务端未复测 |
+| 构建链 | `pnpm bundle:desktop` 仍为 prepare→build→electron-builder→（新增）更新清单补写→机械校验→审计；身份变量协议、产物路径、bundle id 不变；Node 24.14.0 / pnpm 10.33.2（`mise.toml` [tools]，本仓脚本已改为运行时读取）；Electron 44.7.0、electron-builder 26.17.0 | 成立（源码）；出包需真机验证 |
+| MCP 配置 | `~/.zcode/cli/config.json` 的 `mcp.servers.<名>`（type stdio / command / args / env / enabled）与 `features.mcp` 格式未变 | 成立（源码） |
+| CUA helper | 仍只在私有 producer 安装时随包 | 成立（源码），同 §7 挂账 |
+
 
 ## 结论速览
+
+> 本节是 2026-10-27 在 3.16.2 上的结论（受上方时效声明约束）；2026-12-11 的复核结果看 §0，其中登录态一项结论已改变。
 
 | 问题 | 结论 |
 |---|---|
@@ -76,6 +94,8 @@ authority_refs:
 2. 降级使用期间：新版新设置项会被旧版保存动作抹掉；消息行被旧版写回会丢新版新增字段。规避：补丁版试用期内尽量不做设置变更；正式版仍保留（方案 A）时无此顾虑。
 
 ## 2. 登录与凭据
+
+> 本节是 3.16.2 时的结论。v4.2.0 凭据已改为系统钥匙串保存的主密钥，见 §0 与 `engineering-context/dependencies/ZCode/凭据与登录态.md`。
 
 ### 2.1 登录态存在哪
 

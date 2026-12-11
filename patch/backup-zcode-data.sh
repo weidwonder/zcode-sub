@@ -5,8 +5,9 @@
 # - 生成 manifest.json + sha256sums.txt；不修改源数据；目标已存在则拒绝（防覆盖旧备份）
 set -euo pipefail
 
-log() { printf '[patch] %s\n' "$*"; }
-die() { log "错误：$*"; exit 1; }
+PATCH_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=lib.sh
+source "$PATCH_DIR/lib.sh"   # log / die / ensure_writable
 
 # ---- 参数 ----
 BACKUP_DIR=""
@@ -30,14 +31,6 @@ BACKUP_ROOT="${ZCODE_BACKUP_ROOT:-$REAL_HOME/projects/zcode-backups}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 BACKUP_DIR="${BACKUP_DIR:-$BACKUP_ROOT/$STAMP}"
 
-# ---- 写权限预检（受限环境给 dwc grant 提示，不绕过）----
-ensure_writable() { # $1=将写入的目录 $2=用途
-  local d="$1"
-  if ! mkdir -p "$d" 2>/dev/null || [[ -e "$d" && ! -w "$d" ]]; then
-    die "无权限写入：${d}（$2）。若在 dwc 座位内，请在座位外执行：dwc grant $d"
-  fi
-}
-
 if [[ ! -d "$ZCODE_ROOT" ]]; then
   die "找不到 ZCode 数据目录 ${ZCODE_ROOT}；HOME 被重定向的环境请设 ZCODE_REAL_HOME=<真实家目录>（或直接设 ZCODE_ROOT）"
 fi
@@ -52,14 +45,17 @@ fi
 
 # ---- 备份范围（相对 ${ZCODE_ROOT}）----
 SQLITE_DBS=("cli/db/db.sqlite" "v2/tasks-index.sqlite")
-COPY_DIRS=()   # 整目录递归复制
+COPY_DIRS=()   # 整目录递归复制（单个文件也可，cp -Rp 原样复制）
 COPY_GLOBS=()  # glob 展开的文件（v2 顶层 json 等）
+# 凭据密钥来源：credential-source（内容为 os = 密钥在系统钥匙串，备份带不走）/ credential-secret（私有文件密钥，0600）。
+# credentials.json 的 enc:v2 密文离开对应密钥无法解密，二者随 v2/*.json 一起备份（存在才复制）。
+CREDENTIAL_KEY_FILES=("v2/credential-source" "v2/credential-secret")
 if [[ $MINIMAL -eq 1 ]]; then
   COPY_GLOBS=("v2/*.json")
-  COPY_DIRS=("v2/certs" "v2/agent-config")
+  COPY_DIRS=("${CREDENTIAL_KEY_FILES[@]}" "v2/certs" "v2/agent-config")
 else
   COPY_GLOBS=("v2/*.json")
-  COPY_DIRS=("v2/certs" "v2/agent-config" "v2/runtime" "v2/gen-ui-state" "skills" "cli/agents" "cli/plugins" "cli/memories" "cli/log")
+  COPY_DIRS=("${CREDENTIAL_KEY_FILES[@]}" "v2/certs" "v2/agent-config" "v2/runtime" "v2/gen-ui-state" "skills" "cli/agents" "cli/plugins" "cli/memories" "cli/log")
 fi
 SKIP_REASONS=(
   "workspace/|任务工作区（可再生，体积大）"
@@ -126,7 +122,7 @@ PY
 }
 
 log "计划备份：SQLite ${#plan_sqlite[@]} 个，复制 ${#plan_copy[@]} 项"
-for db in "${plan_sqlite[@]}"; do log "  [sqlite-backup] $db ($(size_of "$ZCODE_ROOT/$db") bytes)"; done
+for db in ${plan_sqlite[@]+"${plan_sqlite[@]}"}; do log "  [sqlite-backup] $db ($(size_of "$ZCODE_ROOT/$db") bytes)"; done
 for p in "${plan_copy[@]}"; do log "  [copy] $p ($(size_of "$ZCODE_ROOT/$p") bytes)"; done
 log "跳过："
 for entry in "${SKIP_REASONS[@]}"; do
@@ -164,7 +160,7 @@ add_manifest() { # $1=相对路径 $2=method；目录展开为逐文件条目
 }
 
 : > "$BACKUP_DIR/sha256sums.txt"
-for db in "${plan_sqlite[@]}"; do
+for db in ${plan_sqlite[@]+"${plan_sqlite[@]}"}; do
   log "> sqlite3 -readonly $ZCODE_ROOT/$db \".backup $BACKUP_DIR/zcode/$db\""
   mkdir -p "$BACKUP_DIR/zcode/$(dirname "$db")"
   sqlite3 -readonly "$ZCODE_ROOT/$db" ".backup '$BACKUP_DIR/zcode/$db'"

@@ -5,13 +5,14 @@
 # - 目标在运行则退出（不杀进程）；旧包只 mv 不删；默认 ad-hoc 重签（--no-sign 跳过）
 set -euo pipefail
 
+PATCH_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=lib.sh
+source "$PATCH_DIR/lib.sh"   # log / die / ensure_writable
+
 ARTIFACT="${1:-}"
 DRY_RUN=0; DO_SIGN=1; ASSUME_YES=0
 REAL_HOME="${ZCODE_REAL_HOME:-$HOME}"   # HOME 被重定向的环境（沙箱/多账号容器）用 ZCODE_REAL_HOME 指向真实家目录
 BACKUP_ROOT="${ZCODE_BACKUP_ROOT:-$REAL_HOME/projects/zcode-backups}"
-
-log() { printf '[patch] %s\n' "$*"; }
-die() { log "错误：$*"; exit 1; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -101,13 +102,6 @@ if [[ -d "$TARGET" ]]; then
   fi
 fi
 
-# ---- 写权限预检（受限环境给 dwc grant 提示，不绕过）----
-ensure_writable() { # $1=将写入的目录 $2=用途
-  local d="$1"
-  if ! mkdir -p "$d" 2>/dev/null || [[ -e "$d" && ! -w "$d" ]]; then
-    die "无权限写入：${d}（$2）。若在 dwc 座位内，请在座位外执行：dwc grant $d"
-  fi
-}
 install_step_failed() { # $1=步骤名；mv 旧包之后的失败必须指明旧包去向
   local msg="安装步骤失败：${1}（输出见上）。"
   if [[ -n "$ROLLED_FROM" ]]; then

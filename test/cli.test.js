@@ -1537,8 +1537,9 @@ test("wait：单条 reply 超 20000 字符 → 降级输出前 2000 + 信箱路�
   settle("big-rp");
 });
 
-test("wait：ZCode 重启事件缓冲清空 → 游标回退继续等新事件", async () => {
+test("wait：旧版补丁服务端重启后回空页且 nextSeq<after → 游标回退继续等新事件", async () => {
   const { taskId } = await dispatchTask("rb-1");
+  fake.setLegacyOverrunPage(true);
 
   fake.emitEvent(taskId, "assistant.message", { text: "重启前事件" });
   const first = await runCli(["wait", "rb-1", "--timeout", "5"]);
@@ -1562,6 +1563,7 @@ test("wait：ZCode 重启事件缓冲清空 → 游标回退继续等新事件",
   assert.match(second.stdout, /⚠ 事件序列已重置（ZCode 可能重启）：1→0，继续等待新事件/u);
   assert.ok(second.stdout.includes("[assistant.message] 重启后事件"), "回退后应继续收到新事件");
   assert.equal(loadTasks(home).tasks["rb-1"].eventsSeq, 1, "回退到 0 后应随新事件推进回 1");
+  fake.setLegacyOverrunPage(false);
   settle("rb-1");
 });
 
