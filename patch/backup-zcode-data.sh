@@ -122,7 +122,7 @@ PY
 }
 
 log "计划备份：SQLite ${#plan_sqlite[@]} 个，复制 ${#plan_copy[@]} 项"
-for db in "${plan_sqlite[@]}"; do log "  [sqlite-backup] $db ($(size_of "$ZCODE_ROOT/$db") bytes)"; done
+for db in ${plan_sqlite[@]+"${plan_sqlite[@]}"}; do log "  [sqlite-backup] $db ($(size_of "$ZCODE_ROOT/$db") bytes)"; done
 for p in "${plan_copy[@]}"; do log "  [copy] $p ($(size_of "$ZCODE_ROOT/$p") bytes)"; done
 log "跳过："
 for entry in "${SKIP_REASONS[@]}"; do
@@ -160,7 +160,7 @@ add_manifest() { # $1=相对路径 $2=method；目录展开为逐文件条目
 }
 
 : > "$BACKUP_DIR/sha256sums.txt"
-for db in "${plan_sqlite[@]}"; do
+for db in ${plan_sqlite[@]+"${plan_sqlite[@]}"}; do
   log "> sqlite3 -readonly $ZCODE_ROOT/$db \".backup $BACKUP_DIR/zcode/$db\""
   mkdir -p "$BACKUP_DIR/zcode/$(dirname "$db")"
   sqlite3 -readonly "$ZCODE_ROOT/$db" ".backup '$BACKUP_DIR/zcode/$db'"
