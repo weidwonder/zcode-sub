@@ -44,7 +44,7 @@ authority_refs:
   | `send`/`resume`（空闲） | — | POST messages | 打印 sent（即接续上一轮对话） |
   | `resume`（running/waiting_*） | — | 拒绝 | exit 4，提示运行中补充用 send |
   | `wait` | events 有新事件或信箱有新行 | 打印并退出 | exit 0 |
-  | `wait` | events 返回 resync | 打印「改用 result 轮询」提示（GET 状态落本地缓存） | exit 0 |
+  | `wait` | events 返回 resync | GET 状态落本地缓存，提示一次「事件序列已重置」，持久游标归 0 继续跟随 | 等到新事件 exit 0 / 超时 exit 2 |
   | `wait` | 超时 | TIMEOUT | exit 2 |
   | `result` | status=running/waiting_* | 明确说在跑（waiting_permission 提示 GUI） | exit 0 |
   | `result` | idle/error | 打印 status+lastAssistantText | exit 0 |
@@ -70,7 +70,7 @@ authority_refs:
 | FR-002 | 状态层：`config.json` v2 `{apiPort, token}`；任务登记为每任务一分片 `tasks/<name>.json`（`{taskId,workspacePath,createdAt,lastStatus,eventsSeq,clientRequestId?,steerCommandIds?}`，`wx` 独占创建，读侧聚合；`steerCommandIds` 为本 CLI 各次 steer 受理的对账键，`appendSteerCommandId` 幂等追加、分片缺失/损坏时不写）；name 沿用 `[A-Za-z0-9._-]+` 校验且与既有任务重名时拒绝 |
 | FR-003 | `zcode-sub run "<任务>" --cwd <绝对路径> [--name <名>] [--mode <模式>] [--model <providerId/modelId>] [--thought <档位>]`：mode 取值 `--mode` > `config.defaultMode` > **默认 `yolo`（完全访问，用户拍板 D-v2-17）**，非法枚举本地拒绝 exit 1；modelSelection 取值 `--model/--thought` > `config.defaultModel`（同形体）> **不带（用 ZCode 默认）**（FR-024 预校验）；本地重名预查（已登记名 exit 7、不触上游；EEXIST 兜并发竞态）→ `POST /api/tasks {workspacePath, prompt, title:name, clientRequestId, mode, modelSelection?}`；prompt MUST 含子代理身份说明（task 名、reply_to_parent 用法、最终总结要求）；stdout 一行 JSON（name/taskId/status/workspacePath/clientRequestId/warning?）；409 → `zcode_workspace_not_open` exit 3 |
 | FR-004 | `zcode-sub send <name> "<消息>" [--steer\|--queue\|--interrupt]`：`--interrupt` = 先 `POST stop` → 有界等待（`ZCODE_SUB_INTERRUPT_TIMEOUT_MS` 默认 15s，500ms 轮询）回 idle/error → **读增量事件页（after=分片游标，waitMs=0）把持久 eventsSeq 推进到 nextSeq**（截断轮事件不再出现在后续新起的 wait——真机实锤截断轮终态会误导父代理提前收尾；读取失败不阻断发送，stderr 提示；正在挂起的旧 wait 内存游标不受影响，Skill 已注明）→ 作为新一轮发送（auto/sent）并输出「已截断当前生成，未完成内容丢弃」，超限 exit 4 且消息不发送，与 --steer/--queue 互斥（D-v2-22，游标推进为真机复测轮补）；其余 delivery 走 `POST /api/tasks/:id/messages {text, delivery:"auto"\|"steer"\|"queue", clientRequestId}`（默认 auto 在运行中的去向由会话 follow-up mode 决定，GUI 默认排队；`--steer` 为 ZCode 原生引导——当前步骤结束时注入，长文本生成可能等较久，要可靠立即改向用 `--interrupt`；**send/resume 均生成 `zsub-<uuid>` 幂等键**——网络失败同键安全重试一次，与 run 同口径）；打印 `{delivery: sent\|queued\|steered, commandId?}`——`steered` 仅为受理，CLI 附提示注入结果以事件流为准（**成功判据是 steer.injected/steer.fellBack，不依赖 input.steered**，D-v2-18 注）；**空闲任务收到 --steer 上游按实际去向应答 `sent`**（透传如实显示，无受理提示、不记对账键）；应答 `steered` 且带 commandId 时记入分片 `steerCommandIds` |
-| FR-005 | `zcode-sub wait <name> [--timeout 秒]`：循环 = 查信箱新行 → 无则 `GET /events?after=<eventsSeq>&waitMs=` 长轮询（waitMs=min(30000, 剩余超时)；resync 时 GET 任务、持久游标以 resetEventsSeq 显式归 0 后**继续跟随**——只提示一次，不退出不重复报警（A 最终语义：缓冲释放/重启后 after>0 返回 resync、after=0 重新跟随）；序列回退分支同样显式写回较小值，普通推进仍取 max 防并发乱序）；事件批到达后**再读一次信箱**，把游标后 reply 行与事件按时间（at/ts）先后合并打印（真机轮修：reply_to_parent 常早于 assistant.message 写入，同轮不合并会漏到下次 wait；同毫秒事件在前；合并流统一受批级总量闸）；新事件（turn.started/assistant.message/turn.completed/turn.failed/permission.requested/input.queued/input.steered/steer.injected/steer.fellBack）或信箱新 reply 行 → 打印（permission.requested 附「请在 ZCode GUI 处理」；input.steered 按本地对账键分「你的引导已受理（commandId=…）」/「来自 GUI 侧的引导（commandId=…）」——引导结果以 steer.injected/steer.fellBack 为准（上游桌面端协议 schema 已接受 turn.steerQueued 的 inputPresentation，`zcode-protocol/index.ts#zcodeTurnSteerQueuedEventPayloadSchema`，该事件正常到达）；steer.fellBack 附「引导被降级/拒绝，原因…，消息将按排队处理或需重发」）→ 推进游标 → exit 0；超时 TIMEOUT exit 2。三种 steer 事件只打印，不参与 lastStatus 推导（终态仍只认 turn.completed/turn.failed） |
+| FR-005 | `zcode-sub wait <name> [--timeout 秒]`：循环 = 查信箱新行 → 无则 `GET /events?after=<eventsSeq>&waitMs=` 长轮询（waitMs=min(30000, 剩余超时)；resync 时 GET 任务、持久游标以 resetEventsSeq 显式归 0 后**继续跟随**——只提示一次，不退出不重复报警（A 最终语义：缓冲释放/重启后 after>0 返回 resync、after=0 重新跟随）；普通推进取 max 防并发乱序）；事件批到达后**再读一次信箱**，把游标后 reply 行与事件按时间（at/ts）先后合并打印（真机轮修：reply_to_parent 常早于 assistant.message 写入，同轮不合并会漏到下次 wait；同毫秒事件在前；合并流统一受批级总量闸）；新事件（turn.started/assistant.message/turn.completed/turn.failed/permission.requested/input.queued/input.steered/steer.injected/steer.fellBack）或信箱新 reply 行 → 打印（permission.requested 附「请在 ZCode GUI 处理」；input.steered 按本地对账键分「你的引导已受理（commandId=…）」/「来自 GUI 侧的引导（commandId=…）」——引导结果以 steer.injected/steer.fellBack 为准（上游桌面端协议 schema 已接受 turn.steerQueued 的 inputPresentation，`zcode-protocol/index.ts#zcodeTurnSteerQueuedEventPayloadSchema`，该事件正常到达）；steer.fellBack 附「引导被降级/拒绝，原因…，消息将按排队处理或需重发」）→ 推进游标 → exit 0；超时 TIMEOUT exit 2。三种 steer 事件只打印，不参与 lastStatus 推导（终态仍只认 turn.completed/turn.failed） |
 | FR-006 | `zcode-sub result <name>`：`GET /api/tasks/:id`；status ∈ running/waiting_permission/waiting_input → 明确说在跑（waiting_* 附 GUI 提示）；idle/error → 打印 status 与 lastAssistantText 全文 |
 | FR-007 | `zcode-sub resume <name> "<继续文本>"`：先 GET，空闲才 POST messages（即接续对话）；running/waiting_* → 拒绝并提示运行中补充用 send |
 | FR-008 | `zcode-sub stop <name>`：`POST /api/tasks/:id/stop`，打印结果 |
@@ -86,7 +86,7 @@ authority_refs:
 | FR-016 | 并发派发上限（评审门第一轮拍板）：run 前对本地登记中非终态（dispatched/running/waiting_permission/waiting_input/未知值）任务逐个 GET 刷新后计数，达到上限拒绝派发；上限默认 4，环境变量 `ZCODE_SUB_MAX_RUNNING` 可调；新错误码 `zcode_too_many_running`（退出码 8）。刷新返回 404 的任务视为已在 GUI 删除，本地置 `error` 终态释放额度（评审二轮 N2）；上限为尽力检查，多进程同时派发瞬间可能超出（N4） |
 | FR-017 | 副作用 POST 的重试纪律：**无幂等键的 POST 不重试**；带 `clientRequestId` 的 create/messages/setModel 同键安全重试一次（run/send/resume/model 均生成 `zsub-<uuid>`）；stop 不带键不重试，失败报 `zcode_api_unreachable` 并提示「任务可能已创建/已执行，先 list / GUI 核对」；GET 保留一次重试（评审二轮按上游新增 clientRequestId 撤回一轮的保守「POST 一律不重试」，r6 起扩至 messages、模型轮扩至 setModel——D-v2-10/19/20） |
 | FR-018 | 任务登记并发安全：每任务一分片文件 `<home>/tasks/<name>.json`（registerTask 用 `wx` 独占创建防同名竞态）；单分片损坏时先备份 `.corrupt-<ts>` 再按不存在处理 |
-| FR-019 | 所有按 taskId 的 API 请求携带登记的 workspacePath（GET 走 query、POST 进 body）——ZCode 重启丢归属表时据此路由（契约对齐第 4 条）；wait 处理事件 seq 回退（ZCode 重启后缓冲清空、nextSeq 变小）：重置本地游标并继续等待，不当新事件 |
+| FR-019 | 所有按 taskId 的 API 请求携带登记的 workspacePath（GET 走 query、POST 进 body）——ZCode 重启丢归属表时据此路由（契约对齐第 4 条）；wait 把事件 seq 当作不透明递增游标，只按服务端给的 nextSeq 推进；缓冲释放或 ZCode 重启后旧游标超出当前缓冲时服务端回 resync，按 FR-005 归 0 继续跟随 |
 | FR-020 | wait 输出体量双闸：单条事件 text/error/summary 超 2000 字符只打印前段并注明总长（全文用 result/GUI）；单次 wait 输出总量上限 20000 字符，超出后剩余事件/reply 降级为一行「剩余 N 条略过 + 获取方式」，游标照常推进不重放（评审二轮 N1）；单条 reply 超 20000 字符同样降级为前 2000 字符 + 总长 + 信箱文件路径指针（与事件单条截断同构，评审三轮 R3-1），未超限的单条 reply 保持全文；result 保持全文 |
 | FR-021 | setup `--api-port` 与已存在开关文件端口冲突时明确报错（以开关文件为准、告知手工修改方式），exit 1，其余步骤继续 |
 | FR-022 | `ZCODE_SUB_DEBUG=1` 时 API 请求/响应摘要追加 `<ZCODE_SUB_HOME>/debug.log`（method/path/status/长度，不含 token 与 prompt 正文） |
@@ -128,7 +128,7 @@ v1 的 seq/dispatch/status/notice 行语义删除；daemon.json、daemon.log、c
 | `POST /api/tasks/:id/messages`（上游） | `{text,delivery?:"auto"\|"queue"\|"steer",clientRequestId?}`（auto 不带 requestedDelivery，CLI 按会话 follow-up mode 裁决，GUI 默认 queue；steer→guide 与 GUI 同一条 v4 sendText 链路；clientRequestId 可选 1..200、每任务命名空间 10 分钟去重、命中回首次应答含 commandId 原值、空串 400） | 202 `{delivery:"sent"\|"queued"\|"steered",commandId?}`（steered 仅为受理；注入结果以事件流 `input.steered`→`steer.injected`/`steer.fellBack` 为准；**空闲任务收到 steer 按实际去向应答 sent、无 steer 事件**）；404 | send/resume | v2 |
 | `POST /api/tasks/:id/stop`（上游） | — | 202 | stop | v2 |
 | `GET /api/tasks/:id`（上游） | — | `{taskId,workspacePath,title,status,turnCount,lastAssistantText,updatedAt}` | result/resume/wait(resync) | v2 |
-| `GET /api/tasks/:id/events?after=&waitMs=`（上游） | after=seq, waitMs 0..30000 | `{events:[{seq,type,at,...}],nextSeq}`；溢出 `{resync:true}` | wait | v2 |
+| `GET /api/tasks/:id/events?after=&waitMs=`（上游） | after=seq, waitMs 0..30000 | `{events:[{seq,type,at,...}],nextSeq}`；after 超出当前缓冲 `{resync:true}` | wait | v2 |
 | CLI stdout（run） | — | 一行 JSON `{name,taskId,status:"dispatched",workspacePath,clientRequestId,warning?}`（warning 见偏离 #13；clientRequestId 供对账孤儿任务） | Claude Code | v2 |
 
 **外部集成契约（ZCode 本机任务 API）**：
@@ -137,14 +137,14 @@ v1 的 seq/dispatch/status/notice 行语义删除；daemon.json、daemon.log、c
 - 机器可读错误码（stderr+退出码统一，闭集）：`zcode_api_unreachable`（连不上 API 或 **wait 超时 TIMEOUT**，2）、`zcode_workspace_not_open`（409：未打开或远端工作区，3）、`zcode_send_failed`（messages/stop/result/events 等按 taskId 请求的 4xx/5xx 非 401/403 且非已分流的 409 工作区族（其余 409 落本码），含 404 任务不存在，**及运行中 resume 被拒**，4）、`zcode_unauthorized`（401/403，5）、`zcode_name_invalid`（名字非法，7）/`zcode_name_taken`（重名，7）、`zcode_too_many_running`（非终态任务达上限，8）、`zcode_model_invalid`（模型/思考档位不在 /api/models 可用列表，1——报错列出可选值）、`zcode_workspace_path_invalid`（400 workspace_path_invalid：工作区路径非法，1——A 自动打开工作区交付后的预留映射，D-v2-23）；409 家族 `workspace_open_timeout`（打开超时，可直接重试）与 `workspace_open_blocked`（禁止打开，如强制升级中）并入 `zcode_workspace_not_open`（exit 3，文案区分）；上游 400 `invalid_model_selection` 复用 `zcode_model_invalid`（exit 1，透传上游 message）——D-v2-23。仅内部使用不占退出码：`zcode_not_configured`、`zcode_task_not_found`（本地无此任务）、`zcode_create_failed`（建任务异常响应）、`zcode_health_mismatch`、`zcode_task_busy_for_resume`（归入 4）。
 - **本集成不做哪些写操作**：不批权限、不写 ZCode 数据文件（开关文件按契约第 1 条「由用户或桥接程序 setup 写入」，仅 setup 显式执行）。
 - **B 依赖的字段级契约（与 A 实装对齐后的终值）**：
-  - `events[i]`：`seq`（每任务从 1 单调，缓冲 500，溢出 `{resync:true}`）、`at`（毫秒）、`type` ∈ turn.started / assistant.message / turn.completed / turn.failed / permission.requested / input.queued / input.steered / steer.injected / steer.fellBack；payload 字段 `turn.started{turnId}`、`assistant.message{text}`、`turn.completed{text}`（停止后 text 可为空）、`turn.failed{error}`、`permission.requested{summary}`、`input.queued{commandId}`、`input.steered{commandId}`（由 CLI `turn_steer_queued` 投影产生——steer 受理不再由 API 自产事件；commandId 与 202 应答 commandId 相等，是对账键——同一任务也可能收到 GUI 侧引导的同型事件，B 按 commandId 严格对账：在本地分片 `steerCommandIds` 里→「你的引导已受理」，不在→「来自 GUI 侧的引导」）、`steer.injected`（由 `turn_steer_status` drained 投影——引导已注入当前轮，无额外 payload）、`steer.fellBack{error}`（由 `turn_steer_status` discarded/rejected 投影——引导被降级/拒绝）。
+  - `events[i]`：`seq`（每任务的事件游标，不透明、单调递增，起点不固定；缓冲 500，after 超出当前缓冲回 `{resync:true}`）、`at`（毫秒）、`type` ∈ turn.started / assistant.message / turn.completed / turn.failed / permission.requested / input.queued / input.steered / steer.injected / steer.fellBack；payload 字段 `turn.started{turnId}`、`assistant.message{text}`、`turn.completed{text}`（停止后 text 可为空）、`turn.failed{error}`、`permission.requested{summary}`、`input.queued{commandId}`、`input.steered{commandId}`（由 CLI `turn_steer_queued` 投影产生——steer 受理不再由 API 自产事件；commandId 与 202 应答 commandId 相等，是对账键——同一任务也可能收到 GUI 侧引导的同型事件，B 按 commandId 严格对账：在本地分片 `steerCommandIds` 里→「你的引导已受理」，不在→「来自 GUI 侧的引导」）、`steer.injected`（由 `turn_steer_status` drained 投影——引导已注入当前轮，无额外 payload）、`steer.fellBack{error}`（由 `turn_steer_status` discarded/rejected 投影——引导被降级/拒绝）。
   - `POST /api/tasks` 的 `title` 传 name；可选 `clientRequestId` 为去重幂等键（**1..200 字符、10 分钟窗口**，命中返回同一 taskId、状态码 200）——run 生成 `zsub-<uuid>`（41 字符）并记入本地分片，重试间隔毫秒级远在窗口内；`mode` 为 11 值枚举（default/yolo/guarded/plan/edit/acceptEdits/auto/dontAsk/bypassPermissions/autoEdit/build），非法 400——B 默认传 `yolo`、`--mode`/`config.defaultMode` 可覆盖（D-v2-17，本地预校验非法值）；`turnCount` 为快照中 assistant 消息条数；`modelSelection` = `{providerId, modelId, options?:{reasoningLevel}}`（strict：非空串、多余键/空串 400；`GET /api/models` 的 `preferred` 对象可原样回传；`GET /api/models` 的 thoughtLevels 缺失视为 `[]`=该模型无档位）。
   - **create 部分失败**（偏离 #13）：首条 prompt 发送失败仍回 `201 {taskId, warning:"first_prompt_failed"}`——B 照常登记，stdout JSON 带 `warning` 字段、stderr 提示用 send 补发、退出码 0（任务已建，非零会误判整轮失败）。
   - **op 异常**（偏离 #14）：Host 退出时在飞请求结清为 `503 {error:"unavailable_host"}`——B 视为暂态：GET/带幂等键的 createTask 重试一次，其余 POST 不重试，最终失败报 `zcode_api_unreachable`（exit 2，文案带 unavailable_host）。
   - `GET /api/tasks/:id` 的 `lastAssistantText` 为最近一条完整助手回复（idle 时即最终回复）。
   - 停止后上游发 `turn.completed`（text 空），无独立 stopped 状态/事件——result 以 status（idle）为准。
   - **所有按 taskId 的端点接受可选 workspacePath**（GET `?workspacePath=`、POST body）——ZCode 重启丢归属表时据此路由并校验；B 一律携带。
-  - ZCode 重启后 events 缓冲清空、seq 从当前继续——可能小于 B 本地游标（回退），B 重置游标继续等待。
+  - events `seq` 编号：缓冲释放后重建时从旧高水位续编；没有高水位的新缓冲（首个缓冲、Host 进程替换或重启、高水位被淘汰）从时间纪元起编，取 max(当前毫秒时间, 本进程已发最大 seq+1)。after 恰等于释放时的高水位 → 正常续接；after 落在当前缓冲之外 → 一律 `{resync:true}`。B 不假设 seq 的起点与步长，只比较大小并按 nextSeq 推进。
   - 校验顺序：路径级 404/405（鉴权前）→ Host 403 → Bearer 401 → Content-Type 415 → 大小 413。
   - events 的 `nextSeq` 在无新事件时等于 after；`resync:true` 时不含 events。
 
@@ -195,8 +195,7 @@ wait: deadline=now+timeout(默认600s)
     信箱新行（行号>cursor）→ 打印 [reply] text（单条超 20000 降级前 2000 字符+总长+信箱路径，FR-020）→ cursor 推进 → exit 0
     eventsWait = clamp(min(30s, 剩余), 0, 30s)；剩余≤0 → TIMEOUT exit 2
     getEvents(taskId, eventsSeq, eventsWait*1000, workspacePath)（HTTP≥400 抛 zcode_send_failed）
-      resync → 打印「事件缓冲溢出，改用 result 轮询」→ exit 0
-      空且 nextSeq < after → 游标回退：eventsSeq=nextSeq、打印「事件序列已重置（ZCode 可能重启）」→ 继续 loop
+      resync → GET 任务落 lastStatus、eventsSeq 以 resetEventsSeq 归 0、打印「事件序列已重置…游标归 0，继续跟随新事件」→ 继续 loop
       events 非空 → 逐条打印（正文>2000 字符截断+注明总长）→ eventsSeq=nextSeq → exit 0
       空 → 继续 loop（回来先查信箱）
   打印格式：`[<type>] <text|error|summary>`；permission.requested 后附一行「⏳ 请在 ZCode GUI 处理该权限请求」
@@ -224,7 +223,7 @@ tools/call reply_to_parent → task 在本地分片登记中？（不在 → isE
 | 409 workspace_not_open | `zcode_workspace_not_open`（3），提示先在 ZCode 打开该工作区 |
 | messages/stop 404 或 5xx | `zcode_send_failed`（4），提示任务可能已在 GUI 被删除 |
 | name 非法 → `zcode_name_invalid`（7）；重名 → `zcode_name_taken`（7） |
-| events resync | 打印状态提示退出，不猜事件内容 |
+| events resync | 提示一次后游标归 0 继续跟随，不猜丢失的事件内容 |
 | 信箱写失败（MCP 侧） | isError 文本返回子代理，不崩 server |
 | status 未知值 | 原样打印（不映射），按非终态处理（result 说「状态未知，原文 …」） |
 
@@ -232,7 +231,7 @@ tools/call reply_to_parent → task 在本地分片登记中？（不在 → isE
 | 失败分类 | 恢复行为 | 重启后存活性 | 干预点 |
 |---|---|---|---|
 | ZCode 重启 | API 短暂不可达 → unreachable；任务在 ZCode 侧持久 | 任务分片/信箱全存活 | 重试即可 |
-| events 缓冲溢出 | resync → GET task | eventsSeq 失效但不破坏任务 | GUI 看全程 |
+| events 缓冲溢出/释放、ZCode 重启 | resync → GET task、游标归 0 继续跟随 | 旧 eventsSeq 失效但不破坏任务 | result 或 GUI 看全程 |
 | MCP server 崩溃 | ZCode 侧重启拉起（MCP 配置常驻） | 信箱 jsonl 存活 | ZCode 日志 |
 
 ## 6. 安全 / 鉴权 / 配置 / 不变量
@@ -318,7 +317,7 @@ stateDiagram-v2
 | AC-010 | 冒烟脚本 v2 步骤断言清楚 | FR-012 |
 | AC-011 | Skill/README v2 更新且覆盖并行与 send 语义 | FR-013,014 |
 | AC-012 | v1 残留删净（§8.2 逐项：无引用、文件不存在） | FR-015 |
-| AC-013 | 并发上限（默认 4 与 env 覆盖）、POST 重试纪律（带键同键重试、无键 POST 不重试）、子进程并行登记不丢、wait 截断（含单条 reply 降级）、游标回退、端口冲突、403/415/405/413、workspacePath 传递均有用例 | FR-016~FR-022 |
+| AC-013 | 并发上限（默认 4 与 env 覆盖）、POST 重试纪律（带键同键重试、无键 POST 不重试）、子进程并行登记不丢、wait 截断（含单条 reply 降级）、resync 游标归 0、端口冲突、403/415/405/413、workspacePath 传递均有用例 | FR-016~FR-022 |
 
 覆盖自查：FR-001→AC-002/003/006；FR-002→AC-002/003；FR-003→AC-002/003/004；FR-004→AC-002/008；FR-005→AC-002/004/008；FR-006→AC-002/003；FR-007→AC-002/003；FR-008→AC-002；FR-009→AC-002；FR-010→AC-002/009；FR-011→AC-008；FR-012→AC-010；FR-013→AC-011；FR-014→AC-011；FR-015→AC-012；FR-016~FR-022→AC-013；FR-023→AC-008（--version/未知参数用例）；FR-024→AC-008（models/model/预校验用例）。全覆盖。
 
@@ -354,5 +353,5 @@ stateDiagram-v2
 | D-v2-23（真机反馈轮预留；A 最终形状 904f6866 后对齐） | 工作区族与模型选择的错误映射，**七个 op 端点统一分流**（api.js `workspaceApiError` 辅助：create/messages/stop/get/events/models/:id/model 都可能返回——A 侧工作区自动打开全局生效） | 409 `workspace_not_open`/`workspace_open_timeout`（文案注明可直接重试）/`workspace_open_blocked`（新增：ZCode 当前禁止打开工作区，如强制升级中→请先处理 ZCode 窗口）→ `zcode_workspace_not_open` **exit 3**；400 `workspace_path_invalid` → `zcode_workspace_path_invalid` **exit 1**；400 `invalid_model_selection`（message=provider-not-found/model-not-found/account-connection-unavailable/reasoning-level-not-supported）→ 复用 `zcode_model_invalid` **exit 1**，透传 message 并提示「用 zcode-sub models --cwd <工作区绝对路径> 查看可选值」（本地预校验照旧先拦绝大多数，race 与账号未连两类本地判不了） | A 侧自动打开工作区交付后 409 workspace_not_open 变少、新错误出现；错误不映射会把「工作区问题」误报成「任务被删」（exit 4） |
 | D-v2-11（评审一轮） | 任务登记分片文件 + wx 独占创建 | 单文件读改写并发实测丢 25% | 分片天然消竞争，与信箱同构 |
 | D-v2-12（评审一轮） | setup 端口冲突报错不覆盖 | 开关文件是 ZCode 侧事实源 | 自动重写会让 GUI 配置静默漂移 |
-| D-v2-13（契约对齐） | 所有 :taskId 请求带 workspacePath；seq 回退重置游标 | A 实装：ZCode 重启丢归属表、事件缓冲清空 | 路由兜底由调用方提供归属 |
+| D-v2-13（契约对齐） | 所有 :taskId 请求带 workspacePath；events seq 当作不透明递增游标，旧游标由 resync 归 0 处理 | A 实装：ZCode 重启丢归属表；seq 释放后从高水位续编、新缓冲从时间纪元起编，after 超出当前缓冲回 resync | 路由兜底由调用方提供归属 |
 | D-01~D-07（v1） | 见 git 历史 8645a46 版 spec | 已被 D-v2 系取代；D-04（终态以查询为准）、D-06/D-07（零依赖）精神延续 | v1 调查结论（会话语义、/status 文案、messageId 幂等）继续住在事实卡，供 v1 考古与 A 侧参考 |

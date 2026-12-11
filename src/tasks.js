@@ -7,7 +7,7 @@ import { atomicWriteJson } from "./config.js";
 // 内容 { taskId, workspacePath, createdAt, lastStatus, eventsSeq, clientRequestId?, steerCommandIds? }。
 // 分片替代旧单文件 tasks.json 的读改写——旧实现在多进程并发登记时会互相
 // 覆盖丢登记，现在登记走独占创建（wx），同名竞态恰好只有一方成功。
-// taskId 指向 ZCode 本机任务 API 的任务；eventsSeq 只反映本机已见的事件数；
+// taskId 指向 ZCode 本机任务 API 的任务；eventsSeq 是已推进到的事件游标（ZCode 事件 seq：游标、不透明递增，不是事件计数）；
 // clientRequestId 是派发时的幂等键（有才存），供端点侧短期去重对账；
 // steerCommandIds?（可选，本 CLI 的 steer 受理对账键列表）。
 
@@ -157,7 +157,7 @@ export function updateTask(home, name, patch) {
   const record = fresh.record ?? shard.record;
   if (patch.lastStatus !== undefined) record.lastStatus = patch.lastStatus;
   if (patch.eventsSeq !== undefined) {
-    // 显式重置（resetEventsSeq）用于 ZCode 重启/缓冲释放后的游标归零，直接写入 patch 值
+    // 显式重置（resetEventsSeq）用于 resync（缓冲释放/ZCode 重启）后的游标归零，直接写入 patch 值
     // （可变小）；普通推进取 max 防并发乱序（后写者的旧值不得回退先写者的新值）。
     if (patch.resetEventsSeq) {
       record.eventsSeq = patch.eventsSeq;

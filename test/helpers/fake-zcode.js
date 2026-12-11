@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 
 // 假 ZCode 本机任务 API：按契约 v2 模拟（/health、/api/tasks 全家、/api/models、
 // /api/tasks/:id/model、Host+Bearer+Content-Type+413 校验、每任务事件队列与长轮询、
-// resync 溢出、归属表与游标回退），供测试驱动 src/api.js。
+// resync（含 after 超出当前缓冲）、归属表与重启清空缓冲），供测试驱动 src/api.js。
 // messages 幂等：body.clientRequestId 非空合法（1..200 字符）时按任务缓存首次成功应答
 // （同 202、同 delivery、同 commandId），同键重放直接回缓存；空串/超长 400 bad_client_request_id。
 // 换模型（偏离#19/#20）：POST /api/tasks/:id/model 运行中允许、不发事件，应答 200 {ok:true}；
@@ -123,9 +123,8 @@ export async function startFakeZcode({ token = "test-token", port: listenPort = 
 
   const collectEvents = (task, after) => {
     const events = task.events.filter((event) => event.seq > after);
-    // 空页 nextSeq 取任务当前 seq：正常情况与 after 相等；resetEventSeq 游标回退后为 0，
-    // B 侧游标随之回退而不是停在重启前的旧值。
-    return { events, nextSeq: events.length ? events.at(-1).seq : Math.min(task.seq, after) };
+    // 调用方先排除 after > task.seq（回 resync），空页时 after 恰等于当前 seq
+    return { events, nextSeq: events.length ? events.at(-1).seq : after };
   };
 
   const json = (response, status, payload) => {
@@ -420,6 +419,11 @@ export async function startFakeZcode({ token = "test-token", port: listenPort = 
         }
         const after = Number.parseInt(query.get("after") ?? "0", 10) || 0;
         const waitMs = Math.min(Math.max(Number.parseInt(query.get("waitMs") ?? "0", 10) || 0, 0), MAX_WAIT_MS);
+        // 契约：after 超出当前缓冲一律 {resync:true}（服务端不回比 after 小的 nextSeq）
+        if (after > task.seq) {
+          json(response, 200, { resync: true });
+          return;
+        }
         let page = collectEvents(task, after);
         if (page.events.length === 0 && waitMs > 0) {
           // 长轮询：挂 waitMs 毫秒，期间有新事件（含本请求挂起中到达的）立即唤醒
@@ -432,6 +436,10 @@ export async function startFakeZcode({ token = "test-token", port: listenPort = 
             const timer = setTimeout(wake, waitMs);
             task.waiters.add(wake);
           });
+          if (after > task.seq) {
+            json(response, 200, { resync: true });
+            return;
+          }
           page = collectEvents(task, after);
         }
         json(response, 200, { events: page.events, nextSeq: page.nextSeq });
@@ -540,7 +548,8 @@ export async function startFakeZcode({ token = "test-token", port: listenPort = 
     forgetOwnership() {
       ownership.clear();
     },
-    // 模拟重启后事件缓冲清空：events 清空、seq 置 0，挂起中的长轮询全部唤醒
+    // 模拟重启后事件缓冲清空：events 清空、seq 置 0（简化：真机新缓冲从时间纪元起编），
+    // 挂起中的长轮询全部唤醒；此后 after>0 的旧游标都回 {resync:true}
     resetEventSeq(taskId) {
       const task = tasks.get(taskId);
       if (!task) return;
