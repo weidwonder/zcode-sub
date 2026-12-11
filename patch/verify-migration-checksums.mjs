@@ -408,5 +408,5 @@ try {
   console.error("错误：" + err.message);
   process.exit(1);
 }
-console.log(bad === 0 ? "\n结论：可精确验证项全部匹配（SKIP-DYN 条目见报告 §1.3 论证）。" : "\n结论：" + bad + " 处不匹配/账本超集——降级有风险，先看报告 §1.5 处置。");
+console.log(bad === 0 ? "\n结论：可精确验证项全部匹配（SKIP-DYN 条目的论证见报告 §1.3 或 §0「迁移机制」行）。" : "\n结论：" + bad + " 处不匹配/账本超集——降级有风险，先看报告 §1.5 处置。");
 process.exit(bad === 0 ? 0 : 1);

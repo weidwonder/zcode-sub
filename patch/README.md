@@ -89,7 +89,8 @@ git -C <ZCode 源码目录> push fork patches/<旧上游版本>
 #    → pnpm typecheck / lint → pnpm vitest run <补丁改动过的 *.test.ts>
 patch/sync-upstream.sh <ZCode 源码目录> --dry-run   # 先看算出的提交与测试文件（dry-run 不 fetch）
 patch/sync-upstream.sh <ZCode 源码目录>
-#    第 1 步做过 rebase 时这里不会冲突；冲突即停（退出码 4，现场保留），回到第 1 步在稳定分支上解决。
+#    第 1 步做过 rebase 时这里不会冲突；冲突即停（退出码 4，现场保留）。处置：放弃本轮现场，回第 1 步在稳定分支上解决：
+#      git -C <ZCode 源码目录> cherry-pick --abort && git -C <ZCode 源码目录> switch - && git -C <ZCode 源码目录> branch -D local/patched-<上游短SHA>
 
 # 3. 在 local/patched-* 分支上重新构建安装（同流程一；build 脚本对任意 checkout 的目录都可用）
 # 4. 门检+备份再替换：

@@ -5,8 +5,9 @@
 # - 生成 manifest.json + sha256sums.txt；不修改源数据；目标已存在则拒绝（防覆盖旧备份）
 set -euo pipefail
 
-log() { printf '[patch] %s\n' "$*"; }
-die() { log "错误：$*"; exit 1; }
+PATCH_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=lib.sh
+source "$PATCH_DIR/lib.sh"   # log / die / ensure_writable
 
 # ---- 参数 ----
 BACKUP_DIR=""
@@ -29,14 +30,6 @@ ZCODE_ROOT="${ZCODE_ROOT:-$REAL_HOME/.zcode}"
 BACKUP_ROOT="${ZCODE_BACKUP_ROOT:-$REAL_HOME/projects/zcode-backups}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 BACKUP_DIR="${BACKUP_DIR:-$BACKUP_ROOT/$STAMP}"
-
-# ---- 写权限预检（受限环境给 dwc grant 提示，不绕过）----
-ensure_writable() { # $1=将写入的目录 $2=用途
-  local d="$1"
-  if ! mkdir -p "$d" 2>/dev/null || [[ -e "$d" && ! -w "$d" ]]; then
-    die "无权限写入：${d}（$2）。若在 dwc 座位内，请在座位外执行：dwc grant $d"
-  fi
-}
 
 if [[ ! -d "$ZCODE_ROOT" ]]; then
   die "找不到 ZCode 数据目录 ${ZCODE_ROOT}；HOME 被重定向的环境请设 ZCODE_REAL_HOME=<真实家目录>（或直接设 ZCODE_ROOT）"

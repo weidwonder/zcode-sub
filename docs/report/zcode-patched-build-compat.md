@@ -22,7 +22,7 @@ authority_refs:
 | 问题 | v4.2.0 结论 | 状态 |
 |---|---|---|
 | 数据布局 | 仍为 `<dataBaseDir>/.zcode/v2` + `cli/db/db.sqlite`，与身份无关；Preview 与 production 共享业务数据的官方注释仍在（`desktopRuntimeEnv.ts` host 环境段） | 成立（源码） |
-| 迁移机制 | runner 规则未变（`runner.ts` 未改）；新增会话库 0025–0027、任务索引 0007、项目存储 0008–0011 共 9 条迁移；已应用的冻结 SQL 未改（门检对 3.16.2 期账本全部 OK） | 成立（源码 + 门检实跑） |
+| 迁移机制 | runner 规则未变（`runner.ts` 未改）；新增会话库 0025–0027、任务索引 0007、项目存储 0008–0011 共 9 条迁移；已应用的冻结 SQL 未改——门检对当时用户库（3.16.2 期账本）结果为无 DIFF、无 EXTRA，新增 9 条为 ABSENT。SKIP-DYN 清单：会话库 0020、0022 与项目存储 0005 沿用 §1.3 的论证（SQL 由函数调用或 `JSON.stringify` 拼出，账本早已应用、此后多版本启动均过 checksum）；会话库 0025_session_permanent_deletion 的 SQL 由 `.map` 拼出，当时账本无记录、不涉及比对。装上 v4.2.0 补丁版后：0025 以 ZCode 能正常启动为 checksum 已过的证据（runner 每次启动都校验，不符即抛 `MigrationChecksumError`），再用 `sqlite3 -readonly ~/.zcode/cli/db/db.sqlite "SELECT type,name FROM sqlite_master WHERE name LIKE 'session_purge%' OR name='session_runtime_presence'"` 对表结构（`session_purge` 表与索引、`session_runtime_presence` 表、`session_purge_*` 触发器）与源码定义核对；其余新增 8 条重跑门检应为 OK | 成立（源码 + 门检实跑）；0025 待装机后按本行核对 |
 | 打开 v4.2.0 写过的数据再回到 3.16.x | 迁移层容忍未知迁移；但**凭据格式变了**（下一行），3.x 读不出 v4.2.0 改写后的凭据，需重新登录 | 需真机验证 |
 | 替换 app 后登录态 | **结论改变**：凭据改用系统钥匙串保存的随机主密钥（`enc:v2:os`），首次读取把 `enc:v1` 迁移为 v2；钥匙串条目的访问控制跟应用签名走，ad-hoc 重签的补丁版与官方签名版交替使用可能弹确认；目录已绑定钥匙串而读取失败时，桌面版备份后清空凭据（需重新登录）。§2.1/§2.2 中「不用钥匙串、与签名无关」只对 3.16.2 成立 | 需真机验证 |
 | 强更门 / 自动更新 | 进入条件未变：强更门只在 production 且已打包时检查，Preview 显式跳过；自动更新 `enabled = production && ZCODE_AUTO_UPDATE_ENABLED`。强更配置请求新增登录 JWT 头，服务端可按身份下发 | 成立（源码）；服务端未复测 |

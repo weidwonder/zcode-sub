@@ -4,13 +4,14 @@
 # - --list 只列可回滚快照；--from 指定快照；默认取备份区最新
 set -euo pipefail
 
+PATCH_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=lib.sh
+source "$PATCH_DIR/lib.sh"   # log / die / ensure_writable
+
 DRY_RUN=0; ASSUME_YES=0; LIST=0; FROM=""
 REAL_HOME="${ZCODE_REAL_HOME:-$HOME}"   # HOME 被重定向的环境（沙箱/多账号容器）用 ZCODE_REAL_HOME 指向真实家目录
 BACKUP_ROOT="${ZCODE_BACKUP_ROOT:-$REAL_HOME/projects/zcode-backups}"
 APPS_DIR="$BACKUP_ROOT/apps"
-
-log() { printf '[patch] %s\n' "$*"; }
-die() { log "错误：$*"; exit 1; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -76,13 +77,6 @@ if [[ -d "$TARGET" ]]; then
   fi
 fi
 
-# ---- 写权限预检（受限环境给 dwc grant 提示，不绕过）----
-ensure_writable() { # $1=将写入的目录 $2=用途
-  local d="$1"
-  if ! mkdir -p "$d" 2>/dev/null || [[ -e "$d" && ! -w "$d" ]]; then
-    die "无权限写入：${d}（$2）。若在 dwc 座位内，请在座位外执行：dwc grant $d"
-  fi
-}
 # ---- 执行 ----
 STAMP="$(date +%Y%m%d-%H%M%S)"
 [[ $DRY_RUN -eq 1 ]] || { ensure_writable /Applications "/Applications 回滚目标"; ensure_writable "$APPS_DIR" "快照备份区"; }

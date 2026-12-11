@@ -21,7 +21,7 @@ function put(root, rel, content) {
 }
 
 let seq = 0;
-function fixture(ledgers) {
+function fixture(ledgers, tweak = () => {}) {
   const root = join(tmpRoot, "f" + ++seq), src = join(root, "src"), zroot = join(root, "zcode");
   put(src, "packages/shared/package.json", JSON.stringify({ name: "@zcode/shared", exports: { "./sqlite-migrations": "./src/sqlite-migrations/index.ts" } }));
   put(src, "packages/shared/src/sqlite-migrations/index.ts", 'export * from "./legacy.js";\n');
@@ -63,6 +63,7 @@ function fixture(ledgers) {
   db("cli/db/db.sqlite", "schema_migration", ledgers.session);
   db("v2/tasks-index.sqlite", "tasks_schema_migration", ledgers.tasks);
   db("v2/tasks-index.sqlite", "schema_migration", ledgers.project);
+  tweak(src);
   return spawnSync("node", [join(repoRoot, "patch", "verify-migration-checksums.mjs"), src, "--zcode-root", zroot], { encoding: "utf8" });
 }
 
@@ -97,4 +98,20 @@ test("账本 checksum 漂移记 DIFF、账本多出清单外条目记 EXTRA，�
   assert.match(r.stdout, /DIFF   session 0001_base/);
   assert.match(r.stdout, /EXTRA  session 0099_newer/);
   assert.match(r.stdout, /ABSENT tasks 0001_adopt/);
+});
+
+test("非「求不出」的异常不被吞：... 展开目标所在模块词法错误时按门检失败退出 1", () => {
+  const r = fixture({ session: [], tasks: [], project: [] }, (src) => {
+    const dir = "apps/zcode-cli/packages/adapters/src/storage/session-store/";
+    put(src, dir + "broken.ts", "export const BROKEN = { id: \"0009_broken\", sql: " + BT + "unterminated");
+    put(src, dir + "migrations.ts", [
+      'import { BROKEN } from "./broken.js";',
+      "export const SQLITE_MIGRATIONS = [",
+      "  { id: \"0001_base\", sql: " + BT + "create table a (x text);" + BT + " },",
+      "  { ...BROKEN, touchedTables: [\"b\"] },",
+      "];",
+    ].join("\n"));
+  });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /错误：模板串未闭合/);
 });

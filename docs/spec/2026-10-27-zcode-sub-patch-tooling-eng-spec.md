@@ -4,7 +4,7 @@ superseded_by: ''
 archived: ''
 last_confirmed: '2026-12-11'
 authority_refs:
-  - 'patch/*.sh 五个脚本的 CLI 接口（参数、--dry-run、退出码约定）'
+  - 'patch/*.sh 五个可执行脚本的 CLI 接口（参数、--dry-run、退出码约定）'
   - 'patch/*.sh 环境变量开关（ZCODE_REAL_HOME / ZCODE_TOOLCHAIN_ROOT / ZCODE_BACKUP_ROOT / ZCODE_ROOT）及默认值推导（推导值展开的家在 patch/README.md「环境变量」节）'
   - 'patch/verify-migration-checksums.mjs 的 CLI 与退出码约定（0=全匹配含 SKIP-DYN；1=DIFF/EXTRA/取数错误）'
   - 'patch/backup-zcode-data.sh 的备份范围与 manifest 格式（zcode-backups/<ts>/manifest.json）'
@@ -55,7 +55,7 @@ authority_refs:
 
 ## 1. 范围
 
-- 本仓库（zcode-sub）做什么：`patch/` 下五个 bash 脚本 + `patch/README.md` + 调查报告 `docs/report/zcode-patched-build-compat.md`。
+- 本仓库（zcode-sub）做什么：`patch/` 下五个可执行 bash 脚本（外加被五个脚本 source 的共用库 `patch/lib.sh`：`log` / `die` / `ensure_writable` / `mise_tool_version`，不单独执行）+ `patch/series` + `patch/verify-migration-checksums.mjs` + `patch/README.md` + 调查报告 `docs/report/zcode-patched-build-compat.md`。
 - **不做什么**：
   - 不修改 ZCode 源码仓库的任何文件（含 `/Users/weidwonder/projects/ZCode` 主工作树与其 worktree）——补丁本身由另一子任务开发。
   - 不做数据自动回滚（覆盖用户 `~/.zcode` 是高风险动作，README 提供手动步骤，脚本不代做）。
@@ -257,7 +257,7 @@ authority_refs:
 |---|---|---|---|---|
 | `patch/series` 格式 | 逐行列补丁提交 SHA；`! <命令>` 行声明 cherry-pick 后的自定义校验 | 只写一行 `branch <远端>/<分支>`；提交由 sync 运行时按 `merge-base..ref` 算出；补丁测试从补丁改动的 `*.test.ts(x)` 自动挑选 | 不兼容，同意（weidwonder，2026-12-11） | 源码仓库加补丁远端 `git remote add fork https://github.com/weidwonder/ZCode`；补丁提交改在 fork 稳定分支 `feat/local-task-api` 维护 |
 | series 中的 `!` 行与无法识别的行 | `!` 行执行为校验命令；其他行当 SHA | 一律报错退出 1 | 不兼容，同意（weidwonder，2026-12-11） | 删除 `!` 行与 SHA 行，只留 `branch` 行 |
-| sync-upstream.sh 退出码 5 | 仅 typecheck/lint 失败 | 另含补丁测试失败（含测试未被上游 vitest 配置选中） | 不兼容，同意（weidwonder，2026-12-11） | 调用方按退出码 5 的新含义处置；补丁测试登记进上游测试清单 |
+| sync-upstream.sh 退出码 5 | typecheck/lint 或 `!` 自定义校验失败 | typecheck/lint 或**自动挑选的补丁测试**失败（含补丁测试未被上游 vitest 配置选中） | 不兼容，同意（weidwonder，2026-12-11） | 调用方按退出码 5 的新含义处置；补丁测试登记进上游测试清单 |
 | 工具链版本来源 | 脚本写死 Node / pnpm 版本 | 读源码根（sync 读 `origin/main`）`mise.toml` 的 `[tools]`；缺文件或版本不是 x.y.z 时 build/sync 退出 1 | 不兼容，同意（weidwonder，2026-12-11） | 上游声明位置变化时改 `patch/lib.sh#mise_tool_version` |
 
 ### 8.2 替换清单（Replacement Ledger，MUST）
@@ -294,7 +294,7 @@ authority_refs:
 | AC-007 | 调查报告覆盖任务书四大问且结论有出处；推荐方案与脚本默认值一致 | FR-007 |
 | AC-008 | `patch/README.md` 三条流程可直接照抄执行 | FR-006 |
 | AC-009 | 权限受限环境实测：EACCES 路径的报错包含 `dwc grant` 提示 | FR-001~005 |
-| AC-010 | verify-migration-checksums.mjs 对当前上游源码与用户库实跑：exit 0，无 DIFF、无 EXTRA，SKIP-DYN 条目不超出报告 §1.3 论证的范围（SQL 由函数调用或 `.map` 拼出的迁移） | FR-008 |
+| AC-010 | verify-migration-checksums.mjs 对当前上游源码与用户库实跑：exit 0，无 DIFF、无 EXTRA，SKIP-DYN 条目逐条在报告（§1.3 或 §0「迁移机制」行）有论证 | FR-008 |
 
 **覆盖自查**：FR-001→AC-002/003/004；FR-002→AC-002/003/005；FR-003→AC-002/003/006；FR-004→AC-002/003/006；FR-005→AC-002/003/005；FR-006→AC-008；FR-007→AC-007；FR-008→AC-010；（流程性）AC-001/009→—。
 
@@ -305,3 +305,4 @@ authority_refs:
 ## 13. 过稿记录（MUST）
 
 - 2026-10-27｜拍板人显式跳过本次｜任务书原文：「用户本人已明确声明本次跳过 spec 过稿门，spec 写完直接实现」。
+- 2026-12-11｜通过｜weidwonder 经问答确认 §8.1 四条不兼容改动（series 改为分支声明、`!` 行与无法识别行报错、退出码 5 新含义、工具链版本读 `mise.toml`），并要求「以后升级不要写死版本/提交号」；FR-005 / FR-008 / AC-010 随之改写。

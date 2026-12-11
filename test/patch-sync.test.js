@@ -30,7 +30,7 @@ function commit(dir, files, message) {
 
 let seq = 0;
 // 上游（main）→ fork 从旧上游拉出补丁分支 → 上游再前进一个提交 → 源码仓库 origin=上游、fork=fork
-function scenario({ patchFiles, mise = '[tools]\nnode = "24.14.0"\npnpm = "10.33.2"\n', addForkRemote = true, fetchFork = true, series = "# 测试\nbranch fork/feat/local-task-api\n", mergeSide = false }) {
+function scenario({ patchFiles, mise = '[tools]\nnode = "24.14.0"\npnpm = "10.33.2"\n', addForkRemote = true, fetchFork = true, series = "# 测试\nbranch fork/feat/local-task-api\n", mergeSide = false, failGitOn = null }) {
   const root = join(tmpRoot, "s" + ++seq);
   const upstream = join(root, "upstream"), fork = join(root, "fork"), srcDir = join(root, "src"), patchDir = join(root, "patch");
   mkdirSync(upstream, { recursive: true });
@@ -56,6 +56,12 @@ function scenario({ patchFiles, mise = '[tools]\nnode = "24.14.0"\npnpm = "10.33
   mkdirSync(binDir);
   writeFileSync(join(binDir, "pnpm"), '#!/usr/bin/env bash\necho "$*" >> "' + pnpmLog + '"\n');
   chmodSync(join(binDir, "pnpm"), 0o755);
+  if (failGitOn) {
+    // git 桩：参数里出现 failGitOn 时失败，其余转给真 git（模拟 rev-list / diff 取数失败）
+    const realGit = execFileSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    writeFileSync(join(binDir, "git"), '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" = "' + failGitOn + '" ] && { echo "fatal: simulated" >&2; exit 128; }; done\nexec "' + realGit + '" "$@"\n');
+    chmodSync(join(binDir, "git"), 0o755);
+  }
   const run = (...extra) =>
     spawnSync("bash", [join(patchDir, "sync-upstream.sh"), srcDir, ...extra], {
       env: { ...gitEnv, PATH: binDir + ":" + process.env.PATH, ZCODE_TOOLCHAIN_ROOT: join(root, "toolchains") },
@@ -143,6 +149,19 @@ test("补丁分支含合并提交：告警并跳过合并提交本身，其余�
   for (const p of s.picks) assert.ok(r.stdout.includes("git cherry-pick " + p.slice(0, 7)), p + "\n" + r.stdout);
   assert.ok(!/merge side/.test(r.stdout), r.stdout);
 });
+
+for (const [failGitOn, pattern] of [
+  ["rev-list", /错误：git rev-list .* 失败/],
+  ["--diff-filter=d", /错误：git diff .* 失败/],
+]) {
+  test("git 取数失败（" + failGitOn + "）时退出 1，不被吞掉", () => {
+    const s = scenario({ patchFiles: twoPatches, failGitOn });
+    const r = s.run("--dry-run");
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, pattern);
+    assert.doesNotMatch(r.stdout, /dry-run：未执行任何写操作/);
+  });
+}
 
 test("上游 mise.toml 没有 [tools] node 精确版本时报错退出", () => {
   const s = scenario({ patchFiles: twoPatches, mise: '[tools]\nnode = "24"\n' });

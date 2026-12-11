@@ -6,7 +6,9 @@
 
 ### 不兼容
 
-- `patch/series` 格式与 `sync-upstream.sh` 取补丁方式——旧：series 逐行列补丁提交 SHA，另可写 `! <命令>` 声明 cherry-pick 后的自定义校验（原先写死三个测试文件的 vitest 命令）；新：series 只写一行 `branch fork/feat/local-task-api`，脚本运行时 fetch 上游与补丁远端，按 `git rev-list --reverse --no-merges $(git merge-base origin/main <ref>)..<ref>` 算出要 cherry-pick 的提交，typecheck/lint 后把补丁改动过的 `*.test.ts` / `*.test.tsx` 交给 `pnpm vitest run`（没有时告警），`!` 行删除，出现即报错；迁移：源码仓库加补丁远端 `git remote add fork https://github.com/weidwonder/ZCode`，补丁提交改在 fork 的稳定分支 `feat/local-task-api` 上维护——上游发版时在该分支 rebase 到新上游、旧 tip 打 tag `patches/<上游版本>` 留档（`patch/README.md` 流程二），zcode-sub 侧不再改 series。
+- `patch/series` 格式与 `sync-upstream.sh` 取补丁方式——旧：series 逐行列补丁提交 SHA，另可写 `! <命令>` 声明 cherry-pick 后的自定义校验（原先写死三个测试文件的 vitest 命令）；新：series 只写一行 `branch fork/feat/local-task-api`，脚本运行时 fetch 上游与补丁远端，按 `git rev-list --reverse --no-merges $(git merge-base origin/main <ref>)..<ref>` 算出要 cherry-pick 的提交，typecheck/lint 后把补丁改动过的 `*.test.ts` / `*.test.tsx` 交给 `pnpm vitest run`（没有时告警），`!` 行删除，出现即报错；迁移：源码仓库加补丁远端 `git remote add fork https://github.com/weidwonder/ZCode`，补丁提交改在 fork 的稳定分支 `feat/local-task-api` 上维护——上游发版时在该分支 rebase 到新上游、旧 tip 打 tag `patches/<上游版本>` 留档（`patch/README.md` 流程二），zcode-sub 侧不再改 series（此前在 series 里固化提交号、追加或改写提交号的做法随之取消）。
+- `sync-upstream.sh` 退出码 5 的含义——旧：typecheck / lint 或 series `!` 行声明的自定义校验失败；新：typecheck / lint 或自动挑选的补丁测试失败（补丁改动过的 `*.test.ts` / `*.test.tsx` 交给 `pnpm vitest run`，含这些测试未被上游 vitest 配置选中、报 No test files found 的情况）；迁移：调用方按新含义处置，补丁测试须登记进上游 `scripts/engineering-test-files.json` 等测试清单（在 fork 稳定分支上改）。
+- 补丁工具链的 Node / pnpm 版本来源——旧：`build-desktop.sh` / `sync-upstream.sh` 写死版本号；新：读上游源码根 `mise.toml` 的 `[tools]`（build 读源码目录，sync 读 `origin/main:mise.toml`；`patch/lib.sh#mise_tool_version`，只认 x.y.z），缺文件或读不到精确版本时退出 1；迁移：上游换了版本声明位置时改 `patch/lib.sh#mise_tool_version`。
 - `patch/*.sh` 默认路径（`REAL_HOME` / `TOOLCHAIN_ROOT`）——旧：三个脚本（backup/install/rollback）的 `REAL_HOME` 写死 `/Users/weidwonder`，两个脚本（build/sync）的 `TOOLCHAIN_ROOT` 写死 `/Users/weidwonder/projects/.toolchains`；新：`REAL_HOME` 改为 `${ZCODE_REAL_HOME:-$HOME}`，`TOOLCHAIN_ROOT` 改为 `${ZCODE_TOOLCHAIN_ROOT:-<家目录>/.cache/zcode-sub/toolchains}`（`<家目录>` = `ZCODE_REAL_HOME`，未设时为 `$HOME`）；迁移：HOME 被重定向的环境（沙箱/多账号容器）设 `ZCODE_REAL_HOME=<真实家目录>`（或按脚本直接设 `ZCODE_ROOT` / `ZCODE_TOOLCHAIN_ROOT` / `ZCODE_BACKUP_ROOT`）；想复用旧工具链设 `ZCODE_TOOLCHAIN_ROOT=<家目录>/projects/.toolchains`，否则可删除旧目录（下次构建会重新下载约 40 MB）。`backup-zcode-data.sh` 找不到数据目录时报错并给出该设置提示（--dry-run 同样拦截）；`patch/README.md` 新增「环境变量」一节，示例路径全部占位符化；兼容取舍详见 patch spec §8.1。
 - 传输层整体切换：`zcode-sub` 从 ZCode Webhook Bot 入站（契约 v1）改为 ZCode 本机任务 API（契约 v2）。旧调用方式：配置 botId/secret、GUI 建 Webhook bot、bind code 绑定、`setup --bot-id/--bind-code/--secret/--daemon-port/--ingress-port`；新调用方式：`zcode-sub setup`（写 `~/.zcode/v2/local-task-api.json`，token 自动生成），`run` 直接建 ZCode 普通对话（多任务并行），`send` 运行中可补充消息（auto/steer/queue）。迁移：删除旧 `~/.zcode-sub` 重跑 setup。原因：用户要求多对话并行与运行中补消息，v1 单 bot 单会话且无 steer（spec §14 决策 D-v2-01）。
 - 桥接 daemon（`zcode-sub daemon` 子命令、出站回调接收、`/internal/reply` HTTP 面）删除——v2 为拉模式（events 长轮询），`reply_to_parent` 改为 MCP 进程直写信箱文件。
@@ -23,7 +25,6 @@
 
 ### 变更
 
-- `patch/build-desktop.sh` / `patch/sync-upstream.sh` 的 Node 与 pnpm 版本不再写死，运行时读上游源码根 `mise.toml` 的 `[tools]`（新增 `patch/lib.sh#mise_tool_version`，只认 x.y.z，读不到即报错退出）；sync 读 `origin/main:mise.toml`。
 - `patch/backup-zcode-data.sh` 备份范围加 `v2/credential-source`、`v2/credential-secret`（存在才复制）：ZCode v4.2.0 起凭据改为 `enc:v2` 密文，密钥在系统钥匙串或同目录私有文件，只备 `credentials.json` 不够；钥匙串里的密钥仍带不走，文档写明。
 - 文档与依赖声明按上游 v4.2.0 复核：版本号与 SHA 只登记在 `engineering-context/dependencies/ZCode.md` 的「上游快照状态」行，`patch/README.md`、README（中英）、补丁工具链 spec 与四张事实卡正文改为不含具体版本的表述或链到该行（事实卡「确认」节与报告的带日期验证记录保留验证时的版本号）；事实卡 cite 改为 `路径#符号`；凭据事实卡改写为钥匙串方案（含签名相关弹窗、读取失败自动清空、回退旧版丢登录等未真机复核的推论）；报告新增 §0「2026-12-11 上游基线源码层复核记录」，「结论速览」与 §1 起注明是 2026-10-27 在 3.16.2 上的调查；`input.steered` 相关文字（bridge spec、skill 判读表）改为现状：上游 schema 已接受 `inputPresentation`，事件正常到达，引导结果仍以 steer.injected / steer.fellBack 为准。
 - README 中英两份「贡献」节末尾加 LINUX DO 社区友链。
@@ -47,7 +48,6 @@
 - （A 最终形状对齐轮）工作区族错误七端点统一分流（api.js workspaceApiError：create/messages/stop/get/events/models/:id/model 一致映射——新增 409 workspace_open_blocked→exit 3「请先处理 ZCode 窗口」，open_timeout 文案注明可直接重试）；上游 400 invalid_model_selection（provider-not-found 等）→ zcode_model_invalid exit 1 透传原因并提示 models 查可选值；models 文本表加「默认档位」列（defaultThoughtLevel）；input.steered 措辞改「旧版 ZCode 可能不出现」（A 已修 schema、修复版起恢复）；SKILL/README/spec 码表逐条对齐（含 workspace_open_blocked、invalid_model_selection）。
 - （六轮评审）wait 的 resync 分支改为游标显式归 0 后继续跟随（A 最终语义：重启/缓冲释放后 after>0 返回 resync、after=0 重新跟随——只提示一次不再每次报溢出；updateTask 加 resetEventsSeq 标志支持显式重置、普通推进仍取 max）；--steer 旧口径清理（USAGE/README 边界节/spec 场景 3 与 D-v2-05 括注统一为「原生引导、步骤结束时注入；立即改向用 --interrupt」，steer.injected 文案去「打断生效」）；--timeout 坏值（0/非数值）报用法错误；禁区补「不对用户正在 GUI 操作的对话 --steer 或 --interrupt」；Skill 前提改工作区自动打开（含标签页副作用说明）、wait 分流改逐行处理（同批 reply+终态不二选一）、码表拆行并补 account-connection-unavailable 可在账号恢复后原样重试；ZCODE_SUB_INTERRUPT_TIMEOUT_MS 进 USAGE 环境变量表与 spec Cheat Sheet；台账补齐。
 - （真机复测轮）修 `send --interrupt` 截断轮事件重放：确认回空闲后、发消息前读增量事件页（waitMs=0）把持久游标 eventsSeq 推进到 nextSeq——截断轮终态事件不再出现在后续新起的 wait（读取失败不阻断发送，stderr 提示；正在挂起的旧 wait 仍可能先见到，Skill 已注明继续 wait 不要误收尾）。
-- `patch/series` 固化 ZCode 补丁的三个净提交（即 fork 分支 `weidwonder/ZCode@feat/local-task-api` 上的三个提交）并加契约测试校验行，`sync-upstream.sh` 从此会实际 cherry-pick 补丁。
 
 ### 修复
 
@@ -65,10 +65,9 @@
 
 ### 内部
 
-- `patch/sync-upstream.sh` 与 `build-desktop.sh` 共用的 `log` / `die` / `ensure_writable` 移入 `patch/lib.sh`；sync 的 `git rev-list` / `git diff` 取数先落变量、失败即退出（不再被进程替换吞掉退出码）；`verify-migration-checksums.mjs` 只吞「求不出」，其他异常上抛按门检失败退出。
-- 新增 `test/patch-sync.test.js`（在 `.tmp/` 下起临时上游 + fork 仓库，覆盖提交计算、dry-run 不写、测试文件挑选、缺远端、缺 Node 版本、series 解析错（多行 branch / `!` 行 / SHA 行 / 缺 branch）、合并提交告警跳过、`mise_tool_version`）与 `test/verify-migration.test.js`（假源码树 + sqlite 账本，覆盖 import 常量、... 展开、previousIds、checksumInput、DIFF/EXTRA），纳入 `npm test`；`.gitignore` 加 `.tmp/`。
+- `patch/*.sh` 五个脚本共用的 `log` / `die` / `ensure_writable` 移入 `patch/lib.sh`（五个脚本开头 source，删掉各自副本；`shellcheck -S error` 通过）；sync 的 `git rev-list` / `git diff` 取数先落变量、失败即退出（不再被进程替换吞掉退出码）；`verify-migration-checksums.mjs` 只吞「求不出」，其他异常上抛按门检失败退出。
+- 新增 `test/patch-sync.test.js`（在 `.tmp/` 下起临时上游 + fork 仓库，覆盖提交计算、dry-run 不写、测试文件挑选、缺远端、缺 Node 版本、series 解析错（多行 branch / `!` 行 / SHA 行 / 缺 branch）、合并提交告警跳过、git 取数失败退出、`mise_tool_version`）与 `test/verify-migration.test.js`（假源码树 + sqlite 账本，覆盖 import 常量、... 展开、previousIds、checksumInput、DIFF/EXTRA、非「求不出」异常上抛），纳入 `npm test`；`.gitignore` 加 `.tmp/`。
 - `test/cli.test.js` 两个「目录不可写」用例在 tmpdir 带继承 ACL 的环境（macOS `ls -le` 有 ACE）下 chmod 造不出不可写、因而误红：改为 chmod 后探测目录是否真不可写，仍可写时 `t.skip("…ACL 环境下无法模拟不可写")` 并清理临时目录（`TMPDIR=/private/tmp` 下行为不变）。
-- `patch/series` 的三个补丁提交号更新为 `76dc288b` / `3179cb1f` / `708c29dc`：ZCode 侧这三个提交改写了作者邮箱（内容不变），旧提交号已不存在。
 - engineering-context：ZCode 依赖声明更新为 v2 接口清单；bots-webhook 事实卡保留 v1 会话语义结论（决策记录考古用）。
 - spec（`docs/spec/2026-10-27-zcode-sub-patch-tooling-eng-spec.md`）、ZCode 上游事实卡（`engineering-context/dependencies/ZCode/`）与依赖声明（`engineering-context/dependencies/ZCode.md`）。
 

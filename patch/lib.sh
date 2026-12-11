@@ -1,4 +1,6 @@
-# patch/*.sh 共用函数（由 sync-upstream.sh、build-desktop.sh source，不单独执行）。
+# shellcheck shell=bash
+# patch/*.sh 共用函数：五个脚本（backup-zcode-data / build-desktop / install-desktop / rollback-desktop / sync-upstream）
+# 在开头 source，不单独执行。
 
 log() { printf '[patch] %s\n' "$*"; }
 die() { log "错误：$*"; exit 1; }
