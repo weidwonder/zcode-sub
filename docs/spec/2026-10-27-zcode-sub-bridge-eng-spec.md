@@ -279,6 +279,7 @@ v0.1.0（v1 webhook 方案）未交付安装，本次直接切换为 v2：config
 | config 的 botId/secret/userId/daemonPort | 字段 | apiPort/token | 删除 | — |
 | 信箱 seq/dispatch/status/notice 语义 | 数据格式 | reply-only + 行号游标 | 删除 | — |
 | v1 fake-zcode | 测试 | fake-zcode v2 | 删除 | — |
+| cmdWait 的 `nextSeq<after` 游标回退分支（src/cli.js#cmdWait）及其用例 | 代码段 | 服务端 `{resync:true}`（after 超出当前缓冲） | 保留，到期 2027-03-31 删除（同时删 fake 的 `setLegacyOverrunPage`） | 兼容层：v4.2.0 补丁之前的旧补丁版服务端在 after 超出缓冲时回空页且 nextSeq<after，装机换成 v4.2.0 补丁版之前删掉会静默漏事件 |
 ### 8.3 数据迁移
 无需（未发布）。旧 `~/.zcode-sub` 若有 v1 数据，setup 重建 config（tasks/mailboxes 目录沿用）。
 

@@ -892,7 +892,7 @@ async function cmdWait(home, flags) {
     const payload = await api.getEvents(config, task.taskId, after, Math.min(30_000, remainingMs), task.workspacePath);
     if (payload?.resync) {
       // seq 是游标、不透明递增（local-task-api.md）：after 超出当前缓冲（释放/溢出/重启）返回 {resync:true}，
-      // after=0 可重新跟随；服务端不会回比 after 小的 nextSeq。
+      // after=0 可重新跟随。
       // 持久游标重置为 0 后继续跟随——只提示一次，不退出、不每次报溢出。
       const fresh = await api.getTask(config, task.taskId, task.workspacePath);
       process.stdout.write(
@@ -903,6 +903,15 @@ async function cmdWait(home, flags) {
       continue;
     }
     const events = Array.isArray(payload?.events) ? payload.events : [];
+    if (events.length === 0 && Number.isFinite(payload?.nextSeq) && payload.nextSeq < after) {
+      // 旧版补丁服务端（v4.2.0 补丁之前）在 after 超出缓冲时回空页且 nextSeq<after，现行服务端改回 {resync:true}。
+      // 保留到 2027-03-31（装机全部换成 v4.2.0 补丁版后删除，见 bridge spec §8.2）：游标跟着回退，继续等新事件。
+      // 较小值要真能写回，必须带 resetEventsSeq（否则被合并写的 max 抵消）。
+      tasks.updateTask(home, name, { eventsSeq: payload.nextSeq, resetEventsSeq: true });
+      process.stdout.write(`⚠ 事件序列已重置（ZCode 可能重启）：${after}→${payload.nextSeq}，继续等待新事件\n`);
+      after = payload.nextSeq;
+      continue;
+    }
     if (events.length > 0) {
       // 对账集合实时刷新：以分片现值为准，后台 wait 启动后前台 send --steer 写入的
       // commandId 才能对上（入口快照会把用户自己的引导稳定误判成 GUI 侧）。

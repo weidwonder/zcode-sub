@@ -25,7 +25,7 @@
 
 ### 变更
 
-- wait 把事件 seq 当作不透明递增游标（对齐本机任务 API：seq 起点不固定，缓冲释放后从高水位续编，新缓冲从时间纪元起编，after 超出当前缓冲一律回 resync）：删去「nextSeq 小于游标时回退游标」分支及其「事件序列已重置（ZCode 可能重启）：x→y」提示，旧游标统一走 resync——提示一次、游标归 0 继续跟随；假端点对超出缓冲的 after 回 resync；bridge spec、依赖声明与 Skill 排障文档同步。
+- wait 把事件 seq 当作不透明递增游标（对齐本机任务 API：seq 起点不固定，缓冲释放后从高水位续编，新缓冲从时间纪元起编，after 超出当前缓冲一律回 resync）：现行服务端对旧游标回 resync——提示一次、游标归 0 继续跟随；「nextSeq 小于游标时回退游标」分支只为 v4.2.0 补丁之前的旧服务端保留（到期 2027-03-31，见 bridge spec §8.2）；假端点对超出缓冲的 after 回 resync，另有旧版模式覆盖回退分支；bridge spec、依赖声明与 Skill 排障文档同步。
 - `patch/backup-zcode-data.sh` 备份范围加 `v2/credential-source`、`v2/credential-secret`（存在才复制）：ZCode v4.2.0 起凭据改为 `enc:v2` 密文，密钥在系统钥匙串或同目录私有文件，只备 `credentials.json` 不够；钥匙串里的密钥仍带不走，文档写明。
 - 文档与依赖声明按上游 v4.2.0 复核：版本号与 SHA 只登记在 `engineering-context/dependencies/ZCode.md` 的「上游快照状态」行，`patch/README.md`、README（中英）、补丁工具链 spec 与四张事实卡正文改为不含具体版本的表述或链到该行（事实卡「确认」节与报告的带日期验证记录保留验证时的版本号）；事实卡 cite 改为 `路径#符号`；凭据事实卡改写为钥匙串方案（含签名相关弹窗、读取失败自动清空、回退旧版丢登录等未真机复核的推论）；报告新增 §0「2026-12-11 上游基线源码层复核记录」，「结论速览」与 §1 起注明是 2026-10-27 在 3.16.2 上的调查；`input.steered` 相关文字（bridge spec、skill 判读表）改为现状：上游 schema 已接受 `inputPresentation`，事件正常到达，引导结果仍以 steer.injected / steer.fellBack 为准。
 - README 中英两份「贡献」节末尾加 LINUX DO 社区友链。
@@ -33,7 +33,7 @@
 - README（中英两份）重写：首屏改为副标题 +「为什么用它」（首条为把重活交给 ZCode 绑定的模型、分担 Claude 用量）+ 白话版工作原理，内部术语首次出现给解释；安装改为完整路径（clone fork 分支 `weidwonder/ZCode@feat/local-task-api` → 备份 → 构建 → 安装 ZCode Preview → `zcode-sub setup` 看到「✓ 本机任务 API 正常」），删去「计划提交上游」，改为如实说明补丁维护在 fork 分支；新增「运行中改向」（`--steer` / `--interrupt` 最小示例与对应事件）、退出码表（码/含义/怎么办）、「限制」、「问题与建议」小节；`## 需求`、`## 架构与边界` 两个锚点标题保留。
 - 并发派发上限：同时非终态任务数默认 4（`ZCODE_SUB_MAX_RUNNING` 调整，尽力检查——多进程同时派发瞬间可能超出），超限 `zcode_too_many_running`（退出码 8）；并发额度刷新遇 404（任务已在 GUI 删除）时本地置 `error` 终态自动释放额度。
 - 任务登记由单文件 tasks.json 改为每任务分片 `tasks/<name>.json`（`wx` 独占创建防同名竞态；并发丢登记修复；损坏分片重登记时备份 `.corrupt-<ts>` 后覆盖）。
-- 所有按 taskId 的 API 请求携带 workspacePath（ZCode 重启丢归属表时据此路由）。
+- 所有按 taskId 的 API 请求携带 workspacePath（ZCode 重启丢归属表时据此路由）；wait 处理事件序号回退。
 - wait 输出体量双闸：单条事件正文超 2000 字符截断（评审一轮）、单次输出总量上限 20000 字符——超出后剩余事件/reply 降级为一行「剩余 N 条略过 + 获取方式」，游标照常推进不重放（评审二轮）；单条 reply 超 20000 字符同样降级为前 2000 字符 + 总长 + 信箱文件路径指针（评审三轮）。
 - setup `--api-port` 与已存在开关文件冲突时报错（以开关文件为准，不覆盖），退出码 1；状态目录不可写时最先探测并提示 `dwc grant <目录>`（此前会因建目录裸崩）。
 - `zcode-sub mcp` 的 serverInfo.version 与 Skill metadata.version 统一读 package.json。

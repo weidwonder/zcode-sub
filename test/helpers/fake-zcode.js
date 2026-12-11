@@ -68,6 +68,8 @@ export async function startFakeZcode({ token = "test-token", port: listenPort = 
   const createReqIds = new Map(); // clientRequestId -> taskId（POST /api/tasks 短期去重）
   const ownership = new Map(); // taskId -> workspacePath（A 侧归属表；forgetOwnership 模拟重启丢表）
   const resyncPending = new Set(); // 下一次 events 请求要返回 {resync:true} 的 taskId
+  // 旧版补丁服务端（v4.2.0 补丁之前）：after 超出缓冲时回空页且 nextSeq<after，而不是 resync
+  let legacyOverrunPage = false;
   const sockets = new Set();
   let commandCounter = 0;
   let port = listenPort;
@@ -123,8 +125,8 @@ export async function startFakeZcode({ token = "test-token", port: listenPort = 
 
   const collectEvents = (task, after) => {
     const events = task.events.filter((event) => event.seq > after);
-    // 调用方先排除 after > task.seq（回 resync），空页时 after 恰等于当前 seq
-    return { events, nextSeq: events.length ? events.at(-1).seq : after };
+    // 现行契约下调用方先排除 after > task.seq（回 resync）；旧版模式下空页 nextSeq 回退到当前 seq
+    return { events, nextSeq: events.length ? events.at(-1).seq : Math.min(task.seq, after) };
   };
 
   const json = (response, status, payload) => {
@@ -420,7 +422,7 @@ export async function startFakeZcode({ token = "test-token", port: listenPort = 
         const after = Number.parseInt(query.get("after") ?? "0", 10) || 0;
         const waitMs = Math.min(Math.max(Number.parseInt(query.get("waitMs") ?? "0", 10) || 0, 0), MAX_WAIT_MS);
         // 契约：after 超出当前缓冲一律 {resync:true}（服务端不回比 after 小的 nextSeq）
-        if (after > task.seq) {
+        if (after > task.seq && !legacyOverrunPage) {
           json(response, 200, { resync: true });
           return;
         }
@@ -436,7 +438,7 @@ export async function startFakeZcode({ token = "test-token", port: listenPort = 
             const timer = setTimeout(wake, waitMs);
             task.waiters.add(wake);
           });
-          if (after > task.seq) {
+          if (after > task.seq && !legacyOverrunPage) {
             json(response, 200, { resync: true });
             return;
           }
@@ -545,6 +547,9 @@ export async function startFakeZcode({ token = "test-token", port: listenPort = 
       resyncPending.add(taskId);
     },
     // 清空归属表，模拟 A 侧 ZCode 重启丢归属表；新 createTask 仍会登记归属
+    setLegacyOverrunPage(on) {
+      legacyOverrunPage = on;
+    },
     forgetOwnership() {
       ownership.clear();
     },
