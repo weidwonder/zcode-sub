@@ -251,14 +251,14 @@ authority_refs:
 |---|---|---|---|---|
 | `patch/*.sh` 默认路径（`REAL_HOME` / `TOOLCHAIN_ROOT`） | 写死作者家目录 `/Users/weidwonder`；工具链在 `<家>/projects/.toolchains` | `REAL_HOME=${ZCODE_REAL_HOME:-$HOME}`；`TOOLCHAIN_ROOT=${ZCODE_TOOLCHAIN_ROOT:-<家目录>/.cache/zcode-sub/toolchains}`（`<家目录>` = `ZCODE_REAL_HOME`，未设时为 `$HOME`） | 不兼容（用户 2026-10-28 拍板） | HOME 被重定向的环境设 `ZCODE_REAL_HOME=<真实家目录>`；想复用旧工具链设 `ZCODE_TOOLCHAIN_ROOT=<家目录>/projects/.toolchains`，否则可删旧目录（下次构建会重新下载约 40 MB） |
 
-2026-12-11 跟随上游 v4.2.0 的兼容取舍（结论待用户拍板）：
+2026-12-11 跟随上游 v4.2.0 的兼容取舍（拍板人 weidwonder，2026-12-11）：
 
 | 对象 | 旧 | 新 | 结论 | 迁移 |
 |---|---|---|---|---|
-| `patch/series` 格式 | 逐行列补丁提交 SHA；`! <命令>` 行声明 cherry-pick 后的自定义校验 | 只写一行 `branch <远端>/<分支>`；提交由 sync 运行时按 `merge-base..ref` 算出；补丁测试从补丁改动的 `*.test.ts(x)` 自动挑选 | 待拍板（weidwonder） | 源码仓库加补丁远端 `git remote add fork https://github.com/weidwonder/ZCode`；补丁提交改在 fork 稳定分支 `feat/local-task-api` 维护 |
-| series 中的 `!` 行与无法识别的行 | `!` 行执行为校验命令；其他行当 SHA | 一律报错退出 1 | 待拍板（weidwonder） | 删除 `!` 行与 SHA 行，只留 `branch` 行 |
-| sync-upstream.sh 退出码 5 | 仅 typecheck/lint 失败 | 另含补丁测试失败（含测试未被上游 vitest 配置选中） | 待拍板（weidwonder） | 调用方按退出码 5 的新含义处置；补丁测试登记进上游测试清单 |
-| 工具链版本来源 | 脚本写死 Node / pnpm 版本 | 读源码根（sync 读 `origin/main`）`mise.toml` 的 `[tools]`；缺文件或版本不是 x.y.z 时 build/sync 退出 1 | 待拍板（weidwonder） | 上游声明位置变化时改 `patch/lib.sh#mise_tool_version` |
+| `patch/series` 格式 | 逐行列补丁提交 SHA；`! <命令>` 行声明 cherry-pick 后的自定义校验 | 只写一行 `branch <远端>/<分支>`；提交由 sync 运行时按 `merge-base..ref` 算出；补丁测试从补丁改动的 `*.test.ts(x)` 自动挑选 | 不兼容，同意（weidwonder，2026-12-11） | 源码仓库加补丁远端 `git remote add fork https://github.com/weidwonder/ZCode`；补丁提交改在 fork 稳定分支 `feat/local-task-api` 维护 |
+| series 中的 `!` 行与无法识别的行 | `!` 行执行为校验命令；其他行当 SHA | 一律报错退出 1 | 不兼容，同意（weidwonder，2026-12-11） | 删除 `!` 行与 SHA 行，只留 `branch` 行 |
+| sync-upstream.sh 退出码 5 | 仅 typecheck/lint 失败 | 另含补丁测试失败（含测试未被上游 vitest 配置选中） | 不兼容，同意（weidwonder，2026-12-11） | 调用方按退出码 5 的新含义处置；补丁测试登记进上游测试清单 |
+| 工具链版本来源 | 脚本写死 Node / pnpm 版本 | 读源码根（sync 读 `origin/main`）`mise.toml` 的 `[tools]`；缺文件或版本不是 x.y.z 时 build/sync 退出 1 | 不兼容，同意（weidwonder，2026-12-11） | 上游声明位置变化时改 `patch/lib.sh#mise_tool_version` |
 
 ### 8.2 替换清单（Replacement Ledger，MUST）
 
