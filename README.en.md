@@ -32,12 +32,12 @@ ZCode spawns zcode-sub mcp ──reply_to_parent──▶ mailbox file (read by 
 | macOS arm64 | ZCode desktop and the patch toolchain are verified on mac arm64 only |
 | Node ≥ 22 | the only runtime of zcode-sub |
 | git, Xcode Command Line Tools | for building the patched ZCode (native dependencies get compiled) |
-| Patched ZCode desktop (same machine) | includes the "local task API", based on ZCode 3.16.2; install steps below |
+| Patched ZCode desktop (same machine) | includes the "local task API", based on upstream ZCode (the baseline version is in the [upstream snapshot line of the dependency declaration](engineering-context/dependencies/ZCode.md)); install steps below |
 | Claude Code | optional — usable as a plain CLI; installing the skill gives the full subagent experience |
 
 ## Install
 
-**Where the patch lives**: the "local task API" is a ZCode patch maintained by this repository. Its three commits live on the fork branch [weidwonder/ZCode@feat/local-task-api](https://github.com/weidwonder/ZCode/tree/feat/local-task-api) (based on upstream [zai-org/ZCode](https://github.com/zai-org/ZCode) 3.16.2; the commit list is pinned in [`patch/series`](patch/series)). Upstream does not accept external PRs; if upstream ever ships a feature compatible with local task API contract v2 (`zcode-sub setup` health check passes), use the official build and skip self-building.
+**Where the patch lives**: the "local task API" is a ZCode patch maintained by this repository. Its commits live on the stable fork branch [weidwonder/ZCode@feat/local-task-api](https://github.com/weidwonder/ZCode/tree/feat/local-task-api), which is rebased onto each new upstream [zai-org/ZCode](https://github.com/zai-org/ZCode) release; [`patch/series`](patch/series) only points at that branch. Upstream does not accept external PRs; if upstream ever ships a feature compatible with local task API contract v2 (`zcode-sub setup` health check passes), use the official build and skip self-building.
 
 ### 1. Get the code, install the CLI
 
@@ -59,8 +59,8 @@ patch/build-desktop.sh ~/src/ZCode    # mac arm64 build, Preview identity by def
 patch/install-desktop.sh ~/src/ZCode/packages/desktop/dist/mac-arm64/'ZCode Preview.app'
 ```
 
-- This installs `/Applications/ZCode Preview.app`, which coexists with the official ZCode and shares its login state and task history; the official app is left untouched.
-- The first build downloads the Node 24.14.0 toolchain (about 40 MB) into `~/.cache/zcode-sub/toolchains/` without touching your global Node, then installs pnpm and ZCode's dependencies.
+- This installs `/Applications/ZCode Preview.app`, which coexists with the official ZCode and shares its login state and task history; the official app is left untouched. ZCode 4.x keeps the credential encryption key in the macOS keychain, so launching it may ask for keychain access — choose "Always Allow"; if ZCode cannot read a keychain key it is already bound to, it backs up and clears the saved login and you have to sign in again (details, including what has not been verified on a real machine, under "已知风险与限制" in [patch/README.md](patch/README.md)).
+- The first build downloads the Node toolchain version pinned in upstream's `mise.toml` (about 40 MB) into `~/.cache/zcode-sub/toolchains/` without touching your global Node, then installs pnpm and ZCode's dependencies.
 - To follow newer upstream versions by patching them yourself, or to replace the official app in place with the production identity, see [patch/README.md](patch/README.md) (in Chinese; "流程二：上游更新" and the "production 原地替换" variant).
 
 ### 3. Connect zcode-sub to ZCode
@@ -231,11 +231,11 @@ Environment variables:
   - `patch/backup-zcode-data.sh` — backs up the user data dir (~/.zcode) (online SQLite backup + manifest/sha256)
   - `patch/build-desktop.sh` — mac arm64 build (Node/pnpm toolchain bootstrapped into `<home>/.cache/zcode-sub/toolchains/`, override with `ZCODE_TOOLCHAIN_ROOT`, see the environment-variables section of [patch/README.md](patch/README.md) (in Chinese); global untouched)
   - `patch/install-desktop.sh` / `patch/rollback-desktop.sh` — install/replace and roll back the app bundle in /Applications (run by the user; old bundles are moved, never deleted)
-  - `patch/sync-upstream.sh` — fetch upstream → `local/patched-<shortSHA>` branch → cherry-pick the clean commits from `patch/series` → typecheck/lint
+  - `patch/sync-upstream.sh` — fetch upstream and the fork → `local/patched-<shortSHA>` branch → cherry-pick the commits of the patch branch named in `patch/series` → typecheck/lint → run the tests the patch touches
   - `patch/verify-migration-checksums.mjs` — migration-ledger checksum gate (run before every replace-install)
-  - `patch/series` — the clean patch commit list (SHA lines / `#` comments / `!` custom validation lines)
+  - `patch/series` — the patch source: one `branch <remote>/<branch>` line (commits are computed at run time from the merge base)
   - `docs/` — specs and investigation reports ([index](docs/index.md), in Chinese); `engineering-context/` — code-facts layer and upstream ZCode dependency notes
-- Toolchain boundaries: upstream ZCode source is never modified in this repo (the patch commits are maintained on the feat/local-task-api branch of the ZCode fork, pinned via `patch/series`); no automatic data rollback (backups and verification exist; actions that overwrite user data are never taken on your behalf); no Windows/Linux builds; no signing or notarization.
+- Toolchain boundaries: upstream ZCode source is never modified in this repo (the patch commits are maintained on the stable feat/local-task-api branch of the ZCode fork, which `patch/series` points at); no automatic data rollback (backups and verification exist; actions that overwrite user data are never taken on your behalf); no Windows/Linux builds; no signing or notarization.
 
 ## Development
 
@@ -254,4 +254,4 @@ Friends: [LINUX DO](https://linux.do) — thanks to the community for discussion
 
 ## License
 
-[Apache-2.0](LICENSE). The upstream ZCode built by the `patch/` toolchain is itself Apache-2.0 ([zai-org/ZCode](https://github.com/zai-org/ZCode)); patches are referenced as a commit list (`patch/series`), not as copied code.
+[Apache-2.0](LICENSE). The upstream ZCode built by the `patch/` toolchain is itself Apache-2.0 ([zai-org/ZCode](https://github.com/zai-org/ZCode)); patches are referenced as a fork branch (`patch/series`), not as copied code.

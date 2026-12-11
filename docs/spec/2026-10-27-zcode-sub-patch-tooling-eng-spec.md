@@ -2,13 +2,13 @@
 lifecycle: active
 superseded_by: ''
 archived: ''
-last_confirmed: '2026-10-28'
+last_confirmed: '2026-12-11'
 authority_refs:
   - 'patch/*.sh 五个脚本的 CLI 接口（参数、--dry-run、退出码约定）'
   - 'patch/*.sh 环境变量开关（ZCODE_REAL_HOME / ZCODE_TOOLCHAIN_ROOT / ZCODE_BACKUP_ROOT / ZCODE_ROOT）及默认值推导（推导值展开的家在 patch/README.md「环境变量」节）'
   - 'patch/verify-migration-checksums.mjs 的 CLI 与退出码约定（0=全匹配含 SKIP-DYN；1=DIFF/EXTRA/取数错误）'
   - 'patch/backup-zcode-data.sh 的备份范围与 manifest 格式（zcode-backups/<ts>/manifest.json）'
-  - 'patch/series 序列文件格式（SHA 行 / # 注释 / ! 自定义校验行）与 local/patched-<短SHA> 分支命名约定'
+  - 'patch/series 格式（单行 branch <远端>/<分支>，提交运行时按 merge-base 算出）与 local/patched-<短SHA> 分支命名约定'
   - '补丁提交来源（fork 分支 weidwonder/ZCode@feat/local-task-api）与首次替换的源码准备（展开的家在 patch/README.md 流程一）'
   - 'docs/report/zcode-patched-build-compat.md 的降级兼容性结论（安全，附证据）'
 ---
@@ -21,10 +21,10 @@ authority_refs:
 
 ## 0. 阅读导引（MUST，前置）
 
-- **一句话目的**：让用户能用开源 ZCode 源码（3.16.2）+ 本地补丁构建桌面版，安全地替换/并存于正式版（3.16.3），登录态与任务历史不丢，且上游每次发版都能低成本跟上。
+- **一句话目的**：让用户能用开源 ZCode 源码 + 本地补丁构建桌面版，安全地替换/并存于正式版，登录态与任务历史不丢，且上游每次发版都能低成本跟上（上游基线与装机版本以 `engineering-context/dependencies/ZCode.md` 的「上游快照状态」行为准）。
 - **端到端场景**：
-  1. 用户首次替换（源码目录须已含 `patch/series` 的补丁提交，取法见 `patch/README.md` 流程一）：`patch/backup-zcode-data.sh`（保全数据）→ `patch/build-desktop.sh <ZCode 源码目录>`（构建补丁版）→ `patch/install-desktop.sh <产物>`（替换/并存）→ 打开 ZCode 验证登录态与历史任务。
-  2. 上游发新版（如 3.16.4）：`patch/sync-upstream.sh <ZCode 源码目录>`（fetch → 重建补丁分支 → cherry-pick 补丁提交 → 冲突即停并打印文件清单 → typecheck/lint）→ 通过后重跑 build/install。
+  1. 用户首次替换（源码目录须已含补丁提交，取法见 `patch/README.md` 流程一）：`patch/backup-zcode-data.sh`（保全数据）→ `patch/build-desktop.sh <ZCode 源码目录>`（构建补丁版）→ `patch/install-desktop.sh <产物>`（替换/并存）→ 打开 ZCode 验证登录态与历史任务。
+  2. 上游发新版：先在 fork 上把稳定分支 `feat/local-task-api` rebase 到新上游（旧 tip 打 tag 留档），再 `patch/sync-upstream.sh <ZCode 源码目录>`（fetch → 重建补丁分支 → cherry-pick 稳定分支上的补丁提交 → 冲突即停并打印文件清单 → typecheck/lint → 补丁改动过的测试）→ 通过后重跑 build/install。
   3. 补丁版有问题要回退：`patch/rollback-desktop.sh`（从 `zcode-backups/apps/` 恢复上一份正式版 .app）；数据层回滚按 `patch/README.md` 的手动步骤用备份目录恢复。
   4. 构建期身份选错（连了测试后端）：`build-desktop.sh` 无条件以 `ZCODE_ENV=production` 组装构建环境（外部漏设不可能进入构建进程），后端环境不存在错配路径，杜绝测试后端包冒充正式包。
 - **核心流程图**：
@@ -47,7 +47,7 @@ authority_refs:
   | 输入 / 状态 | 条件 | 走向 / 处置 | 结果 |
   |---|---|---|---|
   | build `--identity preview`（默认） | `ZCODE_ENV=production` + `ZCODE_PREVIEW_IDENTITY=1` | 产物 `ZCode Preview.app`，与正式版并存 | 强更门/自动更新天然跳过；登录态共享 |
-  | build `--identity production` | `ZCODE_ENV=production` | 产物 `ZCode.app`，原地替换 | 强更门暴露：服务端下发 minimalVersion>3.16.2 时启动被拦 |
+  | build `--identity production` | `ZCODE_ENV=production` | 产物 `ZCode.app`，原地替换 | 强更门暴露：服务端下发的 minimalVersion 高于补丁版版本号时启动被拦 |
   | install 时 ZCode 在运行 | `pgrep` 命中 | 打印进程并退出码 3，不杀进程 | 用户手动退出后重跑 |
   | sync 时 cherry-pick 冲突 | `git cherry-pick` 非零 | 停止，打印 `git diff --diff-filter=U` 文件清单 | 现场（分支+冲突标记）保留给人工处置 |
   | 本座位/无权限环境跑脚本 | 任意写操作 EACCES | 明确报错并提示 `dwc grant <目录>` | 不绕过权限 |
@@ -60,10 +60,10 @@ authority_refs:
   - 不做数据自动回滚（覆盖用户 `~/.zcode` 是高风险动作，README 提供手动步骤，脚本不代做）。
   - 不做 Windows / Linux 构建（产物只面向 mac arm64；bundle.mjs 本身支持其它目标，本工具链不暴露）。
   - 不做签名与公证（开源构建链路 `identity: null`；install 脚本仅提供可选 ad-hoc 重签）。
-  - 不改全局 Node/pnpm（Node 24.14.0 以解压目录方式放工具链根目录——`ZCODE_TOOLCHAIN_ROOT`，默认值见 patch/README.md「环境变量」）。
+  - 不改全局 Node/pnpm（Node 以解压目录方式放工具链根目录，版本取上游 `mise.toml` 的 [tools]——`ZCODE_TOOLCHAIN_ROOT`，默认值见 patch/README.md「环境变量」）。
 - 依赖的上游 / 被依赖的下游：
-  - 上游 ZCode 源码（github.com/zai-org/ZCode，本地 `/Users/weidwonder/projects/ZCode` 只读），版本要求 Node 24.14.0 + pnpm 10.33.2（`mise.toml:3-4`），打包入口 `pnpm bundle:desktop`（`package.json:55`），身份解析 `packages/desktop/scripts/desktop-product-identity.mjs:59-68`，mac 签名默认关（`packages/desktop/electron-builder.config.js:833` identity null）。依赖声明见 `engineering-context/dependencies/ZCode.md`。
-  - 补丁净提交：`patch/series` 列出的提交，取自 ZCode fork `weidwonder/ZCode` 的 `feat/local-task-api` 分支（分支状态以 `engineering-context/dependencies/ZCode.md` 的上游快照行为准）；开发分支 `feat/local-bot-webhook` 含 v1 引入与 revert 对冲对、`chore(local-dw):` 提交，MUST NOT 直接取。
+  - 上游 ZCode 源码（github.com/zai-org/ZCode，本地 `/Users/weidwonder/projects/ZCode` 只读），Node / pnpm 版本以上游 `mise.toml` 的 [tools] 为准（脚本运行时读取），打包入口 `pnpm bundle:desktop`（根 `package.json` scripts），身份解析 `packages/desktop/scripts/desktop-product-identity.mjs#resolveDesktopProductFlavor`，mac 签名默认关（`packages/desktop/electron-builder.config.js` 的 `identity: shouldEnableMacSigning ? … : null`）。依赖声明见 `engineering-context/dependencies/ZCode.md`。
+  - 补丁提交：ZCode fork `weidwonder/ZCode` 的稳定分支 `feat/local-task-api`（`patch/series` 只写 `branch fork/feat/local-task-api`；分支状态以 `engineering-context/dependencies/ZCode.md` 的上游快照行为准）；该分支只放干净提交、保持线性。开发分支 `feat/local-bot-webhook` 含 v1 引入与 revert 对冲对、`chore(local-dw):` 提交，MUST NOT 指给 series。
   - 下游：本工具链产出的 `.app` 交给用户在真机安装；本座位不执行安装。
 - **既有系统清单**：
 
@@ -81,10 +81,10 @@ authority_refs:
 | 编号 | 需求 |
 |---|---|
 | FR-001 | `patch/backup-zcode-data.sh <备份目录>`：对 `~/.zcode` 下所有 SQLite 库用 `sqlite3 <db> ".backup <dst>"` 在线备份（含 WAL 状态），复制其余配置/数据文件（范围见 §4.1），生成 `manifest.json`（路径、字节数、sha256）与 `sha256sums.txt`；不修改源数据；可重复执行（目标已存在则中止并提示）；ZCode 数据目录不存在时报错退出 1 并提示「HOME 被重定向的环境请设 `ZCODE_REAL_HOME=<真实家目录>`（或直接设 `ZCODE_ROOT`）」（`--dry-run` 同样拦截）；支持 `--dry-run` 与 `--minimal`。 |
-| FR-002 | `patch/build-desktop.sh <ZCode源码目录>`：确保 Node 24.14.0（下载解压到 `<工具链根>/node-v24.14.0`——工具链根 = `ZCODE_TOOLCHAIN_ROOT`，默认值见 patch/README.md「环境变量」；已存在直接用；不改全局）与 pnpm 10.33.2 可用（缺失或版本不符时自动安装到 `<工具链根>/pnpm-10.33.2`，`--prefix` 隔离不动全局，失败才报错）；`pnpm install`（幂等）；以 `ZCODE_ENV=production`、`ZCODE_AUTO_UPDATE=0`、按 `--identity preview|production`（默认 preview）设定身份变量；缓存默认重定向到工具链根（pnpm store / npm cache / node-gyp / XDG / electron 与 electron-builder cache，用户已显式设置的不覆盖）；xcode-select 指向残缺 Xcode 而 CommandLineTools（判 `clang` 可执行且 `SDKs/MacOSX.sdk` 存在——CLT 不带 xcodebuild，不能以它为判定）可用时自动改用 CLT 的 `DEVELOPER_DIR`/`SDKROOT` 并告警；执行 `pnpm bundle:desktop`（mac arm64），bundle 整体失败但本次已产出 .app/.zip（受限沙箱 hdiutil 必败致 DMG 阶段失败）时打印产物并视为成功；`--no-dmg` 显式走 zip 通路（复刻 prepare→build→electron-builder --mac zip + 体积审计，跳过 bundle.mjs 的 DMG 与收尾机械校验）。结束时打印产物路径（.app unpacked 目录与 .dmg/.zip）。支持 `--dry-run`（只打印将执行的命令不执行）、`--skip-install`、`--no-dmg`。 |
+| FR-002 | `patch/build-desktop.sh <ZCode源码目录>`：从源码根 `mise.toml` 的 [tools] 读 Node 与 pnpm 精确版本（读不到退出 1），确保该 Node（下载解压到 `<工具链根>/node-v<版本>`——工具链根 = `ZCODE_TOOLCHAIN_ROOT`，默认值见 patch/README.md「环境变量」；已存在直接用；不改全局）与该 pnpm 可用（缺失或版本不符时自动安装到 `<工具链根>/pnpm-<版本>`，`--prefix` 隔离不动全局，失败才报错）；`pnpm install`（幂等）；以 `ZCODE_ENV=production`、`ZCODE_AUTO_UPDATE=0`、按 `--identity preview|production`（默认 preview）设定身份变量；缓存默认重定向到工具链根（pnpm store / npm cache / node-gyp / XDG / electron 与 electron-builder cache，用户已显式设置的不覆盖）；xcode-select 指向残缺 Xcode 而 CommandLineTools（判 `clang` 可执行且 `SDKs/MacOSX.sdk` 存在——CLT 不带 xcodebuild，不能以它为判定）可用时自动改用 CLT 的 `DEVELOPER_DIR`/`SDKROOT` 并告警；执行 `pnpm bundle:desktop`（mac arm64），bundle 整体失败但本次已产出 .app/.zip（受限沙箱 hdiutil 必败致 DMG 阶段失败）时打印产物并视为成功；`--no-dmg` 显式走 zip 通路（复刻 prepare→build→electron-builder --mac zip + 体积审计，跳过 bundle.mjs 的 DMG 与收尾机械校验）。结束时打印产物路径（.app unpacked 目录与 .dmg/.zip）。支持 `--dry-run`（只打印将执行的命令不执行）、`--skip-install`、`--no-dmg`。 |
 | FR-003 | `patch/install-desktop.sh <产物 .app 或 .dmg>`：从产物 Info.plist 读 CFBundleIdentifier/CFBundleName 决定安装目标（`dev.zcode.app` → `/Applications/ZCode.app`；`dev.zcode.app.preview` → `/Applications/ZCode Preview.app`）；检测目标 app 是否在运行（pgrep，检测手段不可用时警告并要求 `--yes` 确认）；把现有 app `mv` 到 `<家目录>/projects/zcode-backups/apps/<Name>-<版本>-<时间戳>.app`（备份根 `ZCODE_BACKUP_ROOT` 可改）；`ditto` 拷入新包；`xattr -dr com.apple.quarantine`；默认 ad-hoc 重签（`--no-sign` 跳过）。支持 `--dry-run`。 |
 | FR-004 | `patch/rollback-desktop.sh`：列出 `<家目录>/projects/zcode-backups/apps/`（备份根 `ZCODE_BACKUP_ROOT` 可改）的可回滚快照；无参数恢复最近一份（或 `--from <快照路径>` 指定）；同样检测运行、mv 当前包到备份区（带 `rolledback-from-` 前缀）、mv 快照回 `/Applications`。支持 `--dry-run`。 |
-| FR-005 | `patch/sync-upstream.sh <ZCode源码目录>`：`git fetch origin`；从 `origin/main` 创建 `local/patched-<短SHA>` 分支（已存在则中止）；补丁提交**只以 `patch/series` 显式列出的净提交为准**（一行一个提交 SHA，`#` 注释行忽略，`! <命令>` 行是 pick 后的自定义校验；series 由派发者在补丁评审通过后固化——上游分支含 v1 引入+revert 对冲提交对，自动提取会把对冲对一起 pick，故不做自动取分支）；series 未固化时仅建分支并打警告，不 cherry-pick；冲突即停（打印冲突文件清单，保留现场，退出码 4）；全部通过后跑 `pnpm typecheck` 与 `pnpm lint`（Node 24.14.0 PATH 前置）；结尾打印下一步（build-desktop.sh）。git 命令一律带 `-c safe.directory='*'`。支持 `--dry-run`（打印计划：新分支名、将 pick 的提交清单、将跑的校验命令，不执行写操作）。 |
+| FR-005 | `patch/sync-upstream.sh <ZCode源码目录>`：读 `patch/series` 唯一的 `branch <远端>/<分支>` 行（其他非注释行报错退出 1）；远端 `origin` 或补丁远端不存在时报错并给出 `git remote add` 命令；`git fetch origin` 与 `git fetch <补丁远端>`；从 `origin/main` 创建 `local/patched-<短SHA>` 分支（已存在则中止）；要 pick 的提交 = `git rev-list --reverse --no-merges $(git merge-base origin/main <ref>)..<ref>`（范围内有合并提交时告警跳过；为空时告警，仅建分支）；冲突即停（打印冲突文件清单，保留现场，退出码 4）；全部通过后跑 `pnpm typecheck`、`pnpm lint`，再把 `git diff --name-only --diff-filter=d origin/main..HEAD` 中的 `*.test.ts` / `*.test.tsx` 交给 `pnpm vitest run`（没有时告警跳过；任一失败退出 5）；Node 版本取 `origin/main:mise.toml` 的 [tools] node（读不到退出 1，工具链目录有该版本时 PATH 前置）；结尾打印下一步（build-desktop.sh）。git 命令一律带 `-c safe.directory='*'`。支持 `--dry-run`（不 fetch；打印新分支名、算出的提交清单、将跑的校验命令与选中的测试文件；本地没有补丁分支引用时报错提示先 fetch）。 |
 | FR-006 | `patch/README.md`：首次替换、上游更新、回滚三条流程的完整命令序列；两份身份方案的取舍依据（指向调查报告）；已知风险（强更门、TCC 重授权、降级数据损耗、备份位置）。 |
 | FR-008 | `patch/verify-migration-checksums.mjs <ZCode源码目录> [--zcode-root=...]`：复算三组迁移账本 checksum 并与用户库比对（会话库 24 条中 21 条精确复算 + 3 条动态构造 SKIP-DYN；任务索引 4 条；项目存储 2 条），三组账本任一含清单外条目即非零退出（任务索引豁免另两个 scope 的固定 id）——上游更新后替换安装前的降级门检。 |
 | FR-007 | 调查报告 `docs/report/zcode-patched-build-compat.md`：覆盖任务书四大问（降级风险/登录凭据/强制升级门/推荐方案与回滚），结论全部附 `文件:行` 或实测输出作为证据；含「以 2026-10-27 库状态为准」的时效声明。 |
@@ -109,7 +109,7 @@ authority_refs:
 {
   "createdAt": "<ISO8601>",
   "sourceRoot": "<家目录>/.zcode",
-  "zcodeAppVersion": "3.16.3",
+  "zcodeAppVersion": "x.y.z",
   "files": [
     {"path": "cli/db/db.sqlite", "bytes": 984227840, "sha256": "…",  // bytes 为示意值，实际随使用增长
      "method": "sqlite-backup", "sourceMtime": "2026-10-27T20:24:00+08:00"}
@@ -133,7 +133,7 @@ authority_refs:
 | install-desktop.sh | `<产物路径 .app/.dmg>` `--no-sign` `--yes` `--dry-run` | 0=安装完成；1=错误；3=目标 app 运行中（不杀，提示退出后重试） | 用户 |
 | rollback-desktop.sh | `[--from <快照>]` `--yes` `--dry-run` `--list` | 0=回滚完成；1=错误；3=运行中；`--list` 只列快照 | 用户 |
 | sync-upstream.sh | `<ZCode源码目录>` `--dry-run` | 0=同步+校验通过；1=环境错误；4=cherry-pick 冲突（现场保留）；5=typecheck/lint 失败 | 派发者 |
-| verify-migration-checksums.mjs | `<ZCode源码目录>` `--zcode-root=<目录>` | 0=可精确验证项全匹配（含 SKIP-DYN/SKIP-SCOPE 标注）；1=DIFF/EXTRA 任一或取数/提取错误 | 用户/派发者（上游更新后替换安装前必跑） |
+| verify-migration-checksums.mjs | `<ZCode源码目录>` `--zcode-root=<目录>` | 0=可精确验证项全匹配（含 SKIP-DYN 标注）；1=DIFF/EXTRA 任一或取数/提取错误；解析方式：只以三个迁移清单文件为锚点按结构扫描迁移对象并受限求值（规则见脚本头注释） | 用户/派发者（上游更新后替换安装前必跑） |
 
 约定（全部脚本共同）：
 - `set -euo pipefail`；shebang `#!/usr/bin/env bash`。
@@ -150,24 +150,24 @@ authority_refs:
 |---|---|---|
 | `cli/db/db.sqlite` | sqlite3 在线备份 | 会话库（约 1 GB 且随使用增长，WAL 活跃，文件复制会拿到撕裂快照） |
 | `v2/tasks-index.sqlite` | sqlite3 在线备份 | 任务索引库（WAL 活跃） |
-| `v2/*.json`、`v2/certs/`、`v2/agent-config/`、`v2/runtime/`、`v2/gen-ui-state/`、`v2/onboarding-record.json` | 递归复制 | 凭据/设置/bot 配置等全部结构化数据 |
+| `v2/*.json`、`v2/credential-source`、`v2/credential-secret`、`v2/certs/`、`v2/agent-config/`、`v2/runtime/`、`v2/gen-ui-state/`、`v2/onboarding-record.json` | 递归复制（存在才复制） | 凭据/设置/bot 配置等全部结构化数据；credential-source / credential-secret 是凭据密钥来源（os 来源的密钥在系统钥匙串，备份带不走，见凭据事实卡） |
 | `skills/`、`cli/agents/` | 递归复制 | 用户安装的技能与 agent 定义（skills 65 项，体积小价值高） |
 | `cli/plugins/`、`cli/memories/`、`cli/log/` | 递归复制（非 minimal） | 用户插件与记忆；log 体积大但取证需要 |
 | `workspace/`、`cli/artifacts/`、`cli/exec/`、`cli/rollout/`、`cli/image-cache/`、`cli/pdf-cache/`、`v2/visualizations/`、`v2/cache/`、`v2/crash/`、`v2/logs/`、`feedback/`、`backup/`、`plugin-workspace/` | 跳过 | 任务工作区与可再生产物、缓存与 ZCode 自身的迁移备份，体积大（数 GB）；全部记入 manifest 的 skipped |
 | `cli/db/db.sqlite-wal/-shm` | 跳过 | 在线备份产物自包含，复制 WAL 无意义 |
 
-`--minimal` 选项：只备两个 sqlite + `v2/*.json` + `v2/certs` + `v2/agent-config`（首次快速保全核心，适合装补丁前临时保底）。
+`--minimal` 选项：只备两个 sqlite + `v2/*.json` + `v2/credential-source` / `v2/credential-secret` + `v2/certs` + `v2/agent-config`（首次快速保全核心，适合装补丁前临时保底）。
 
 ### 4.2 build-desktop.sh 流程
 
 1. 校验源码目录存在 `package.json` 且 `pnpm-workspace.yaml` 存在，否则退出 1。
-2. Node 工具链：`<工具链根>/node-v24.14.0/bin/node` 不存在（工具链根 = `ZCODE_TOOLCHAIN_ROOT`，默认值见 patch/README.md「环境变量」）→ 从 `https://registry.npmmirror.com/-/binary/node/v24.14.0/node-v24.14.0-darwin-arm64.tar.gz` 下载（官方 `https://nodejs.org/dist/…` 兜底，重试一次）解压；`PATH` 前置该 bin 目录。
-3. pnpm：PATH 中版本恰为 10.33.2 则直接用（shebang `#!/usr/bin/env node` 会随 PATH 取 Node 24）；缺失或版本不符时自动 `npm install --global --prefix <工具链根>/pnpm-10.33.2 pnpm@10.33.2`（`--prefix` 装进工具链目录，不动全局），失败才报错。
+2. Node 工具链：版本取源码根 `mise.toml` 的 [tools] node（`patch/lib.sh#mise_tool_version`，只认 x.y.z；读不到退出 1）；`<工具链根>/node-v<版本>/bin/node` 不存在（工具链根 = `ZCODE_TOOLCHAIN_ROOT`，默认值见 patch/README.md「环境变量」）→ 从 `https://registry.npmmirror.com/-/binary/node/v<版本>/node-v<版本>-darwin-arm64.tar.gz` 下载（官方 `https://nodejs.org/dist/…` 兜底，重试一次）解压；`PATH` 前置该 bin 目录。
+3. pnpm：版本取同一 `mise.toml` 的 [tools] pnpm；PATH 中版本恰好相同则直接用（shebang `#!/usr/bin/env node` 会随 PATH 取上一步的 Node）；缺失或版本不符时自动 `npm install --global --prefix <工具链根>/pnpm-<版本> pnpm@<版本>`（`--prefix` 装进工具链目录，不动全局），失败才报错。
 4. `pnpm install`（除非 `--skip-install`）。
-5. 身份变量（来源：`desktop-product-identity.mjs:59-68` 的解析规则）：
+5. 身份变量（来源：`desktop-product-identity.mjs#resolveDesktopProductFlavor` 的解析规则）：
    - `--identity preview`（默认）：`ZCODE_ENV=production ZCODE_PREVIEW_IDENTITY=1`
    - `--identity production`：`ZCODE_ENV=production ZCODE_PREVIEW_IDENTITY=0`（显式置 0 与不设等价——源码 isPreviewIdentityRequested 对 `""`/`"0"` 同判 false——并可防外部环境泄漏，与 `ZCODE_AUTO_UPDATE=0` 同理）
-6. 常量：`ZCODE_AUTO_UPDATE=0`（`scripts/build-time-config.mjs:44-47`：不设即关，显式置 0 防私有默认值干扰）、`ELECTRON_MIRROR` 未设时置 npmmirror（bundle.mjs 默认即此，显式置出于确定性）。
+6. 常量：`ZCODE_AUTO_UPDATE=0`（`scripts/build-time-config.mjs#resolveBuildTimeConfig`：不设即关，显式置 0 防私有默认值干扰）、`ELECTRON_MIRROR` 未设时置 npmmirror（bundle.mjs 默认即此，显式置出于确定性）。
 7. `pnpm bundle:desktop -- --os mac --arch arm64`（bundle.mjs 内部完成 prepare:runtime-assets → build → electron-builder → 产物校验 → 体积审计）。失败兜底：bundle 整体失败但 dist 下本次已产出 .app/.zip（典型为受限沙箱 hdiutil ENXIO 致 DMG 阶段失败）时打印产物并视为成功；`--no-dmg` 时改为 zip 通路——在 `packages/desktop` 目录复刻 prepare:runtime-assets → build → `electron-builder --config electron-builder.config.js --mac zip --arm64` → 对 zip 跑 `scripts/audit-bundle-size.mjs`，跳过 bundle.mjs 的收尾机械校验（打印警告）。
 8. 成功后定位并打印：`packages/desktop/dist/mac-arm64/ZCode[ Preview].app`（unpacked，可直接交给 install-desktop.sh）与 dist 下最新 `.dmg`、`.zip`。
 
@@ -182,13 +182,14 @@ authority_refs:
 
 ### 4.4 sync-upstream.sh 流程
 
-1. 在源码目录 `git -c safe.directory='*' fetch origin`。
-2. `local/patched-$(git rev-parse --short origin/main)` 已存在 → 报错退出 1（提示手工清理，不自动删分支）。
-3. 补丁提交序列：**只读 `patch/series`**（文件存在即读入：SHA 行按序进 picks，`!` 行进 custom_checks，`#`/空行忽略；文件不存在或无 SHA 行 → 打印「series 未固化（由派发者在补丁评审通过后填净提交）」警告，picks 为空仍继续建分支）。不做任何自动取分支提交（上游分支含对冲提交对，见 FR-005）。
-4. `git switch -c <分支> origin/main` → 逐个 `git cherry-pick <sha>`；任一失败 → `git status --short` + `git diff --name-only --diff-filter=U` 打印冲突清单，退出 4，**不做任何 reset/revert/清理**。
-5. 校验：`pnpm typecheck`、`pnpm lint`（PATH 前置 Node 24.14.0，与 build-desktop.sh 同一工具链逻辑）；失败退出 5。
-6. 打印下一步指引（build-desktop.sh）。
-7. 「补丁契约测试」：`patch/series` 机制支持在 series 文件中用 `! <命令>` 行声明 pick 后要跑的自定义校验命令（当前无契约测试，机制先留通给另一子任务接——series 文件里没有 `!` 行时跳过此步）。【设计自检：`!` 行是 YAGNI 吗？不是——任务书明确要求 sync 脚本跑「补丁契约测试」，而契约测试文件属另一子任务产出，本脚本只能以命令声明方式解耦。】
+1. 读 `patch/series` 的 `branch <远端>/<分支>`（缺失、多行或其他非注释行 → 退出 1）；校验远端 `origin` 与补丁远端存在（缺 → 退出 1 并给出 `git remote add` 命令）。
+2. 在源码目录 `git -c safe.directory='*' fetch origin` 与 `fetch <补丁远端>`（dry-run 跳过；dry-run 下本地无该引用 → 退出 1 提示先 fetch）。
+3. `local/patched-$(git rev-parse --short origin/main)` 已存在 → 报错退出 1（提示手工清理，不自动删分支）。
+4. Node 版本：`git show origin/main:mise.toml` 的 [tools] node（读不到退出 1）；工具链根下有该版本时 PATH 前置，否则提示后用当前 PATH 的 node。
+5. 补丁提交：`BASE=$(git merge-base origin/main <ref>)`，picks = `git rev-list --reverse --no-merges BASE..<ref>`；`BASE..<ref>` 内合并提交数 > 0 时告警（合并提交里的冲突解决不会带过来）；picks 为空时告警并继续建分支。
+6. `git switch -c <分支> origin/main` → 逐个 `git cherry-pick <sha>`；任一失败 → `git status --short` + `git diff --name-only --diff-filter=U` 打印冲突清单，提示改在 fork 稳定分支上 rebase 解决，退出 4，**不做任何 reset/revert/清理**。
+7. 校验：`pnpm typecheck`、`pnpm lint`；再取 `git diff --name-only --diff-filter=d origin/main..HEAD` 中匹配 `\.test\.tsx?$` 的文件跑 `pnpm vitest run <文件…>`（没有则告警跳过）；任一失败退出 5。dry-run 用 `BASE..<ref>` 的同一规则预报测试文件。
+8. 打印下一步指引（build-desktop.sh）。
 
 ## 5. 错误处理 / 降级 / 失败模型
 

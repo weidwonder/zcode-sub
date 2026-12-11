@@ -52,14 +52,17 @@ fi
 
 # ---- 备份范围（相对 ${ZCODE_ROOT}）----
 SQLITE_DBS=("cli/db/db.sqlite" "v2/tasks-index.sqlite")
-COPY_DIRS=()   # 整目录递归复制
+COPY_DIRS=()   # 整目录递归复制（单个文件也可，cp -Rp 原样复制）
 COPY_GLOBS=()  # glob 展开的文件（v2 顶层 json 等）
+# 凭据密钥来源：credential-source（内容为 os = 密钥在系统钥匙串，备份带不走）/ credential-secret（私有文件密钥，0600）。
+# credentials.json 的 enc:v2 密文离开对应密钥无法解密，二者随 v2/*.json 一起备份（存在才复制）。
+CREDENTIAL_KEY_FILES=("v2/credential-source" "v2/credential-secret")
 if [[ $MINIMAL -eq 1 ]]; then
   COPY_GLOBS=("v2/*.json")
-  COPY_DIRS=("v2/certs" "v2/agent-config")
+  COPY_DIRS=("${CREDENTIAL_KEY_FILES[@]}" "v2/certs" "v2/agent-config")
 else
   COPY_GLOBS=("v2/*.json")
-  COPY_DIRS=("v2/certs" "v2/agent-config" "v2/runtime" "v2/gen-ui-state" "skills" "cli/agents" "cli/plugins" "cli/memories" "cli/log")
+  COPY_DIRS=("${CREDENTIAL_KEY_FILES[@]}" "v2/certs" "v2/agent-config" "v2/runtime" "v2/gen-ui-state" "skills" "cli/agents" "cli/plugins" "cli/memories" "cli/log")
 fi
 SKIP_REASONS=(
   "workspace/|任务工作区（可再生，体积大）"

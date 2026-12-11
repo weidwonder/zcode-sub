@@ -1,18 +1,10 @@
-# ZCode 本地补丁提交清单（patch/series）
-# 一行一个提交 SHA，按应用顺序排列；'#' 开头与空行忽略。
-# '! <命令>' 行：cherry-pick 全部通过后要跑的自定义校验命令（如补丁契约测试）。
-# 净提交来自 ZCode 仓 feat/local-task-api 分支（从上游 main 3c5b2276 整理出的六个干净提交，
-# 不含 v1 webhook 引入与 revert 对冲对、不含 chore(local-dw) 过程文档提交）；该分支公开在 https://github.com/weidwonder/ZCode 。
-# fix(shared): accept inputPresentation on turn.steerQueued events
-76dc288b
-# feat(services): sendPrompt accepts requestedDelivery for GUI-parity steering
-3179cb1f
-# feat(desktop): opt-in local task API for driving desktop tasks from local tools
-708c29dc
-# fix(desktop): reclaim agent process of workspaces auto-opened by the local task API
-ef428813
-# fix(desktop): serialize requests behind in-flight workspace reclaim, clear auto-open mark after reclaim
-f9436a8c
-# feat(desktop): log local task API workspace reclaim scheduling, deferral and release
-04442b1b
-! pnpm vitest run packages/desktop/test/localTaskApi.test.ts packages/desktop/test/localTaskApiResponder.test.ts packages/shared/test/zcodeProtocol.test.ts
+# ZCode 补丁来源（patch/series）
+# 只写一行 'branch <远端>/<分支>'：补丁所在的稳定分支，sync-upstream.sh 运行时取
+#   git rev-list --reverse --no-merges $(git merge-base origin/main <远端>/<分支>)..<远端>/<分支>
+# 得到要 cherry-pick 到 origin/main 上的提交，本文件不列提交号。
+# '#' 开头与空行忽略。
+#
+# 稳定分支 feat/local-task-api 在 fork https://github.com/weidwonder/ZCode 上，只含干净的补丁提交（线性、无合并提交）。
+# 源码仓库里该 fork 的远端名须为 fork：git -C <ZCode 源码目录> remote add fork https://github.com/weidwonder/ZCode
+# 上游发新版时在 fork 上把这条分支 rebase 到新上游（流程见 patch/README.md 流程二），本文件不用改。
+branch fork/feat/local-task-api

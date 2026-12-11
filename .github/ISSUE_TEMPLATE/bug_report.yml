@@ -12,7 +12,7 @@ body:
     attributes:
       label: ZCode 版本 / ZCode version
       description: ZCode 的「关于」页里的版本号，并注明是 ZCode Preview（补丁版）还是正式版 / Version from ZCode's About page; say whether it is ZCode Preview (patched) or the official app
-      placeholder: "ZCode Preview 3.16.2"
+      placeholder: "ZCode Preview x.y.z（ZCode 菜单「关于」里的版本号）"
     validations:
       required: true
   - type: input
