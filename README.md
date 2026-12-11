@@ -59,7 +59,7 @@ patch/build-desktop.sh ~/src/ZCode    # mac arm64 构建，默认 Preview 身份
 patch/install-desktop.sh ~/src/ZCode/packages/desktop/dist/mac-arm64/'ZCode Preview.app'
 ```
 
-- 装出来的是 `/Applications/ZCode Preview.app`，与正式版 ZCode 并存、共享登录态与历史任务；正式版不动。ZCode 4.x 把凭据加密密钥放进 macOS 钥匙串，打开时可能弹钥匙串访问确认，选「始终允许」；读不到已绑定的钥匙串密钥时 ZCode 会备份并清空已保存的登录、需要重新登录（细节与未真机复核的部分见 [patch/README.md](patch/README.md)「已知风险与限制」）。
+- 装出来的是 `/Applications/ZCode Preview.app`，与正式版 ZCode 并存、共享登录态与历史任务；正式版不动。凭据改用钥匙串（`enc:v2`）的 ZCode 版本起，凭据加密密钥放在 macOS 钥匙串（见[凭据事实卡](engineering-context/dependencies/ZCode/凭据与登录态.md)），打开时可能弹钥匙串访问确认，选「始终允许」；读不到已绑定的钥匙串密钥时 ZCode 会备份并清空已保存的登录、需要重新登录（细节与未真机复核的部分见 [patch/README.md](patch/README.md)「已知风险与限制」）。
 - 首次构建会把上游 `mise.toml` 指定版本的 Node 工具链（约 40 MB）下载到 `~/.cache/zcode-sub/toolchains/`，不改全局 Node；之后还要装 pnpm 与 ZCode 的依赖。
 - 想跟随上游新版本自己打补丁、或改用 production 身份原地替换，见 [patch/README.md](patch/README.md)（流程二「上游更新」、变体「production 原地替换」）。
 

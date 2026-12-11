@@ -30,7 +30,7 @@ function commit(dir, files, message) {
 
 let seq = 0;
 // 上游（main）→ fork 从旧上游拉出补丁分支 → 上游再前进一个提交 → 源码仓库 origin=上游、fork=fork
-function scenario({ patchFiles, mise = '[tools]\nnode = "24.14.0"\npnpm = "10.33.2"\n', addForkRemote = true, fetchFork = true }) {
+function scenario({ patchFiles, mise = '[tools]\nnode = "24.14.0"\npnpm = "10.33.2"\n', addForkRemote = true, fetchFork = true, series = "# 测试\nbranch fork/feat/local-task-api\n", mergeSide = false }) {
   const root = join(tmpRoot, "s" + ++seq);
   const upstream = join(root, "upstream"), fork = join(root, "fork"), srcDir = join(root, "src"), patchDir = join(root, "patch");
   mkdirSync(upstream, { recursive: true });
@@ -39,13 +39,19 @@ function scenario({ patchFiles, mise = '[tools]\nnode = "24.14.0"\npnpm = "10.33
   git(root, "clone", "-q", upstream, fork);
   git(fork, "switch", "-q", "-c", "feat/local-task-api");
   const picks = patchFiles.map((files, i) => commit(fork, files, "patch " + (i + 1)));
+  if (mergeSide) {
+    git(fork, "switch", "-q", "-c", "side");
+    picks.push(commit(fork, { "side.ts": "export const s = 1;\n" }, "side work"));
+    git(fork, "switch", "-q", "feat/local-task-api");
+    git(fork, "merge", "-q", "--no-ff", "-m", "merge side", "side");
+  }
   const upstreamTip = commit(upstream, { "other.ts": "export const o = 1;\n" }, "upstream next");
   git(root, "clone", "-q", upstream, srcDir);
   if (addForkRemote) git(srcDir, "remote", "add", "fork", fork);
   if (addForkRemote && fetchFork) git(srcDir, "fetch", "-q", "fork");
   mkdirSync(patchDir);
   for (const f of ["sync-upstream.sh", "lib.sh"]) copyFileSync(join(repoRoot, "patch", f), join(patchDir, f));
-  writeFileSync(join(patchDir, "series"), "# 测试\nbranch fork/feat/local-task-api\n");
+  writeFileSync(join(patchDir, "series"), series);
   const binDir = join(root, "bin"), pnpmLog = join(root, "pnpm.log");
   mkdirSync(binDir);
   writeFileSync(join(binDir, "pnpm"), '#!/usr/bin/env bash\necho "$*" >> "' + pnpmLog + '"\n');
@@ -112,6 +118,30 @@ test("dry-run 不 fetch：本地没有补丁分支引用时提示先 fetch；实
   const real = s.run();
   assert.equal(real.status, 0, real.stdout + real.stderr);
   assert.match(real.stdout, /将 cherry-pick 2 个提交/);
+});
+
+for (const [name, series, pattern] of [
+  ["多行 branch", "branch fork/feat/local-task-api\nbranch fork/other\n", /只能有一行 branch/],
+  ["'!' 自定义校验行", "branch fork/feat/local-task-api\n! pnpm vitest run x.test.ts\n", /无法识别的行：! pnpm vitest run x\.test\.ts/],
+  ["提交 SHA 行", "76dc288b\nbranch fork/feat/local-task-api\n", /无法识别的行：76dc288b/],
+  ["缺 branch 行", "# 只有注释\n", /缺少 'branch <远端>\/<分支>' 行/],
+]) {
+  test("patch/series 解析错（" + name + "）退出 1", () => {
+    const s = scenario({ patchFiles: twoPatches, series });
+    const r = s.run("--dry-run");
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, pattern);
+  });
+}
+
+test("补丁分支含合并提交：告警并跳过合并提交本身，其余提交照常按序 pick", () => {
+  const s = scenario({ patchFiles: twoPatches, mergeSide: true });
+  const r = s.run("--dry-run");
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /有 1 个合并提交，已跳过/);
+  assert.match(r.stdout, /将 cherry-pick 3 个提交/);
+  for (const p of s.picks) assert.ok(r.stdout.includes("git cherry-pick " + p.slice(0, 7)), p + "\n" + r.stdout);
+  assert.ok(!/merge side/.test(r.stdout), r.stdout);
 });
 
 test("上游 mise.toml 没有 [tools] node 精确版本时报错退出", () => {

@@ -12,7 +12,7 @@ set -euo pipefail
 
 PATCH_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib.sh
-source "$PATCH_DIR/lib.sh"
+source "$PATCH_DIR/lib.sh"   # log / die / ensure_writable / mise_tool_version
 SRC="${1:-}"
 IDENTITY="preview"
 DRY_RUN=0
@@ -23,17 +23,6 @@ NODE_MIRRORS=(
   "https://registry.npmmirror.com/-/binary/node"
   "https://nodejs.org/dist"
 )
-
-log() { printf '[patch] %s\n' "$*"; }
-die() { log "错误：$*"; exit 1; }
-
-# ---- 写权限预检（受限环境给 dwc grant 提示，不绕过）----
-ensure_writable() { # $1=将写入的目录 $2=用途
-  local d="$1"
-  if ! mkdir -p "$d" 2>/dev/null || [[ -e "$d" && ! -w "$d" ]]; then
-    die "无权限写入：${d}（$2）。若在 dwc 座位内，请在座位外执行：dwc grant $d"
-  fi
-}
 
 while [[ $# -gt 0 ]]; do
   case "$1" in

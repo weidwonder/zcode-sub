@@ -4,29 +4,6 @@
 
 ## 未发布
 
-### 变更
-
-- `patch/build-desktop.sh` / `patch/sync-upstream.sh` 的 Node 与 pnpm 版本不再写死，运行时读上游源码根 `mise.toml` 的 `[tools]`（新增 `patch/lib.sh#mise_tool_version`，只认 x.y.z，读不到即报错退出）；sync 读 `origin/main:mise.toml`。
-- `patch/backup-zcode-data.sh` 备份范围加 `v2/credential-source`、`v2/credential-secret`（存在才复制）：ZCode v4.2.0 起凭据改为 `enc:v2` 密文，密钥在系统钥匙串或同目录私有文件，只备 `credentials.json` 不够；钥匙串里的密钥仍带不走，文档写明。
-- 文档与依赖声明按上游 v4.2.0 复核：版本号与 SHA 只登记在 `engineering-context/dependencies/ZCode.md` 的「上游快照状态」行，`patch/README.md`、README（中英）、补丁工具链 spec、报告与四张事实卡改为不含具体版本的表述或链到该行；事实卡 cite 改为 `路径#符号`；凭据事实卡改写为钥匙串方案（含签名相关弹窗、读取失败自动清空、回退旧版丢登录等未真机复核的推论）；报告新增 §0 v4.2.0 源码层复核表；`input.steered` 相关文字（bridge spec、skill 判读表）改为现状：上游 schema 已接受 `inputPresentation`，事件正常到达，引导结果仍以 steer.injected / steer.fellBack 为准。
-
-### 内部
-
-- 新增 `test/patch-sync.test.js`（在 `.tmp/` 下起临时上游 + fork 仓库，覆盖提交计算、dry-run 不写、测试文件挑选、缺远端、缺 Node 版本、`mise_tool_version`）与 `test/verify-migration.test.js`（假源码树 + sqlite 账本，覆盖 import 常量、... 展开、previousIds、checksumInput、DIFF/EXTRA），纳入 `npm test`；`.gitignore` 加 `.tmp/`。
-
-### 新增
-
-- 开源发布文件：Apache-2.0 `LICENSE`（标准全文）；`package.json` 补 `license` 与 `repository` 字段；README 重写为开源版（首屏定位、前置条件与补丁版构建路径、快速上手 setup→run→wait→result、命令/退出码/环境变量配置表、安全边界；保留 `## 需求`、`## 架构与边界` 两个锚点标题）并新增英文版 `README.en.md`，两份互链；新增 `CONTRIBUTING.md`（issue、npm test、提交规范）。
-
-### 修复
-
-- `patch/verify-migration-checksums.mjs` 对上游 v4.2.0 源码失效：会话库 0025 的 SQL 含嵌套模板串，旧的「取到下一个反引号」提取会截断后复算成 DIFF；任务索引 0007、项目存储 0008–0011 没有写进脚本的固定清单，应用后会被误报 EXTRA。改为只以三个迁移清单文件为锚点、按结构扫描迁移对象并对 sql / checksumInput / previousIds 做受限求值（字符串、模板串、数组、本文件或 import 进来的常量；函数调用等记 SKIP-DYN），不再按常量名与 id 写死；附带把会话库 0021、任务索引 0001 从 SKIP-DYN 变为可精确验证。
-- 补丁版 ZCode：回收路径补日志（`local task api: reclaim scheduled / deferred / released`），便于排查 workspace 未回收的原因；`patch/series` 追加提交 `04442b1b`。
-- 补丁版 ZCode：经本机任务 API 派任务后残留大量 zcode-cli 进程。API 自动打开的 workspace 空闲 5 分钟且无未完成任务时，回收其 agent 进程（标签保留，下次请求惰性重启）；`patch/series` 追加对应两个提交（`ef428813`、`f9436a8c`），需重新构建安装补丁版生效。
-- `patch/build-desktop.sh` 自动下载 Node 工具链后解压目录名（`node-v<版本>-darwin-arm64`）与脚本期望（`node-v<版本>`）不一致导致构建失败，解压后统一改名。
-
-- `zcode-sub models` 不带 `--cwd` 时不再发出注定失败的请求：契约要求 `GET /api/models` 必带 workspacePath（真 ZCode 缺参回 400），此前 CLI 传 undefined 导致报错误导（`zcode_send_failed: …模型列表查询失败`）。现在 `--cwd` 缺失或非绝对路径在本地报用法错误（exit 1，`用法：zcode-sub models --cwd <工作区绝对路径> [--json]`）；usage 行与两份 README 命令表同步改为必填写法，`--model` 格式错误、api 层 `zcode_model_invalid` 的「查可选值」脱困指引与 skill 排障表同步为带 `--cwd` 的可执行用法，假测试服务器按契约对缺参回 `400 bad_request`。
-
 ### 不兼容
 
 - `patch/series` 格式与 `sync-upstream.sh` 取补丁方式——旧：series 逐行列补丁提交 SHA，另可写 `! <命令>` 声明 cherry-pick 后的自定义校验（原先写死三个测试文件的 vitest 命令）；新：series 只写一行 `branch fork/feat/local-task-api`，脚本运行时 fetch 上游与补丁远端，按 `git rev-list --reverse --no-merges $(git merge-base origin/main <ref>)..<ref>` 算出要 cherry-pick 的提交，typecheck/lint 后把补丁改动过的 `*.test.ts` / `*.test.tsx` 交给 `pnpm vitest run`（没有时告警），`!` 行删除，出现即报错；迁移：源码仓库加补丁远端 `git remote add fork https://github.com/weidwonder/ZCode`，补丁提交改在 fork 的稳定分支 `feat/local-task-api` 上维护——上游发版时在该分支 rebase 到新上游、旧 tip 打 tag `patches/<上游版本>` 留档（`patch/README.md` 流程二），zcode-sub 侧不再改 series。
@@ -37,6 +14,7 @@
 
 ### 新增
 
+- 开源发布文件：Apache-2.0 `LICENSE`（标准全文）；`package.json` 补 `license` 与 `repository` 字段；README 重写为开源版（首屏定位、前置条件与补丁版构建路径、快速上手 setup→run→wait→result、命令/退出码/环境变量配置表、安全边界；保留 `## 需求`、`## 架构与边界` 两个锚点标题）并新增英文版 `README.en.md`，两份互链；新增 `CONTRIBUTING.md`（issue、npm test、提交规范）。
 - 社区健康文件：`SECURITY.md`（经 GitHub private vulnerability reporting 私下报告；范围含 token 处理、本机回环 API、开关文件权限、默认 yolo，ZCode 本身问题指向上游）、`CODE_OF_CONDUCT.md`（Contributor Covenant 2.1 原文，执行联系人 weidwonder@gmail.com）、`.github/ISSUE_TEMPLATE/bug_report.yml`（必填 ZCode 版本、`zcode-sub --version`、打码后的 `zcode-sub setup` 输出、macOS 版本、复现步骤、期望/实际）与 `config.yml`（安全问题指向私下报告）；`CONTRIBUTING.md` 补行为准则与安全报告指引。
 - `zcode-sub` v0.2.0：契约 v2 全套——CLI（setup/run/send/wait/result/resume/stop/list/mcp）、API 客户端（`src/api.js`：createTask/sendMessage/stopTask/getTask/getEvents 长轮询）、多任务 name→taskId 映射、MCP `reply_to_parent` 直写信箱、假 ZCode v2 全链路测试、真机冒烟脚本 v2、Claude Code Skill 与 README。
 - 迁移 checksum 门检工具 `patch/verify-migration-checksums.mjs`（上游更新后替换安装前重跑，账本超集或 checksum 漂移即非零退出）。
@@ -45,6 +23,9 @@
 
 ### 变更
 
+- `patch/build-desktop.sh` / `patch/sync-upstream.sh` 的 Node 与 pnpm 版本不再写死，运行时读上游源码根 `mise.toml` 的 `[tools]`（新增 `patch/lib.sh#mise_tool_version`，只认 x.y.z，读不到即报错退出）；sync 读 `origin/main:mise.toml`。
+- `patch/backup-zcode-data.sh` 备份范围加 `v2/credential-source`、`v2/credential-secret`（存在才复制）：ZCode v4.2.0 起凭据改为 `enc:v2` 密文，密钥在系统钥匙串或同目录私有文件，只备 `credentials.json` 不够；钥匙串里的密钥仍带不走，文档写明。
+- 文档与依赖声明按上游 v4.2.0 复核：版本号与 SHA 只登记在 `engineering-context/dependencies/ZCode.md` 的「上游快照状态」行，`patch/README.md`、README（中英）、补丁工具链 spec 与四张事实卡正文改为不含具体版本的表述或链到该行（事实卡「确认」节与报告的带日期验证记录保留验证时的版本号）；事实卡 cite 改为 `路径#符号`；凭据事实卡改写为钥匙串方案（含签名相关弹窗、读取失败自动清空、回退旧版丢登录等未真机复核的推论）；报告新增 §0「2026-12-11 上游基线源码层复核记录」，「结论速览」与 §1 起注明是 2026-10-27 在 3.16.2 上的调查；`input.steered` 相关文字（bridge spec、skill 判读表）改为现状：上游 schema 已接受 `inputPresentation`，事件正常到达，引导结果仍以 steer.injected / steer.fellBack 为准。
 - README 中英两份「贡献」节末尾加 LINUX DO 社区友链。
 - README 首屏放入实拍截图（`docs/assets/screenshot.png`）：左为 Claude Code 派发后 wait，右为 ZCode 里运行中的同名对话，替换此前的截图占位注释。
 - README（中英两份）重写：首屏改为副标题 +「为什么用它」（首条为把重活交给 ZCode 绑定的模型、分担 Claude 用量）+ 白话版工作原理，内部术语首次出现给解释；安装改为完整路径（clone fork 分支 `weidwonder/ZCode@feat/local-task-api` → 备份 → 构建 → 安装 ZCode Preview → `zcode-sub setup` 看到「✓ 本机任务 API 正常」），删去「计划提交上游」，改为如实说明补丁维护在 fork 分支；新增「运行中改向」（`--steer` / `--interrupt` 最小示例与对应事件）、退出码表（码/含义/怎么办）、「限制」、「问题与建议」小节；`## 需求`、`## 架构与边界` 两个锚点标题保留。
@@ -70,6 +51,11 @@
 
 ### 修复
 
+- `patch/verify-migration-checksums.mjs` 对上游 v4.2.0 源码失效：会话库 0025 的 SQL 含嵌套模板串，旧的「取到下一个反引号」提取会截断后复算成 DIFF；任务索引 0007、项目存储 0008–0011 没有写进脚本的固定清单，应用后会被误报 EXTRA。改为只以三个迁移清单文件为锚点、按结构扫描迁移对象并对 sql / checksumInput / previousIds 做受限求值（字符串、模板串、数组、本文件或 import 进来的常量；函数调用等记 SKIP-DYN），不再按常量名与 id 写死；附带把会话库 0021、任务索引 0001 从 SKIP-DYN 变为可精确验证。
+- 补丁版 ZCode：回收路径补日志（`local task api: reclaim scheduled / deferred / released`），便于排查 workspace 未回收的原因；补丁分支新增提交 `04442b1b`。
+- 补丁版 ZCode：经本机任务 API 派任务后残留大量 zcode-cli 进程。API 自动打开的 workspace 空闲 5 分钟且无未完成任务时，回收其 agent 进程（标签保留，下次请求惰性重启）；补丁分支新增对应两个提交（`ef428813`、`f9436a8c`），需重新构建安装补丁版生效。
+- `patch/build-desktop.sh` 自动下载 Node 工具链后解压目录名（`node-v<版本>-darwin-arm64`）与脚本期望（`node-v<版本>`）不一致导致构建失败，解压后统一改名。
+- `zcode-sub models` 不带 `--cwd` 时不再发出注定失败的请求：契约要求 `GET /api/models` 必带 workspacePath（真 ZCode 缺参回 400），此前 CLI 传 undefined 导致报错误导（`zcode_send_failed: …模型列表查询失败`）。现在 `--cwd` 缺失或非绝对路径在本地报用法错误（exit 1，`用法：zcode-sub models --cwd <工作区绝对路径> [--json]`）；usage 行与两份 README 命令表同步改为必填写法，`--model` 格式错误、api 层 `zcode_model_invalid` 的「查可选值」脱困指引与 skill 排障表同步为带 `--cwd` 的可执行用法，假测试服务器按契约对缺参回 `400 bad_request`。
 - `zcode-sub --help` 环境变量列表补上 `ZCODE_SUB_INTERRUPT_TIMEOUT_MS`（`send --interrupt` 等任务回空闲的上限，默认 15000 毫秒），与 README 配置表一致。
 - `patch/README.md` 流程一的验证步骤改为用 `zcode-sub setup` 看到「✓ 本机任务 API 正常」（原写「Webhook Bot 功能可用」，对应已删除的 v1 传输层）；流程一开头补「源码来源」：clone fork 分支 `weidwonder/ZCode@feat/local-task-api`；流程二补前提——从 fork clone 的源码目录先把 `origin` 指回上游再跑 `sync-upstream.sh`。`patch/series` 注释与 ZCode 依赖声明里的「上游 PR」说法同步改为补丁维护在 fork 分支。
 - POST 请求不再自动重试（除上条带幂等键的 createTask）：写入失败即报 `zcode_api_unreachable` 并提示「任务可能已创建，先用 list / GUI 核对」（防双建任务）；GET 保留一次重试。
@@ -79,7 +65,10 @@
 
 ### 内部
 
+- `patch/sync-upstream.sh` 与 `build-desktop.sh` 共用的 `log` / `die` / `ensure_writable` 移入 `patch/lib.sh`；sync 的 `git rev-list` / `git diff` 取数先落变量、失败即退出（不再被进程替换吞掉退出码）；`verify-migration-checksums.mjs` 只吞「求不出」，其他异常上抛按门检失败退出。
+- 新增 `test/patch-sync.test.js`（在 `.tmp/` 下起临时上游 + fork 仓库，覆盖提交计算、dry-run 不写、测试文件挑选、缺远端、缺 Node 版本、series 解析错（多行 branch / `!` 行 / SHA 行 / 缺 branch）、合并提交告警跳过、`mise_tool_version`）与 `test/verify-migration.test.js`（假源码树 + sqlite 账本，覆盖 import 常量、... 展开、previousIds、checksumInput、DIFF/EXTRA），纳入 `npm test`；`.gitignore` 加 `.tmp/`。
 - `test/cli.test.js` 两个「目录不可写」用例在 tmpdir 带继承 ACL 的环境（macOS `ls -le` 有 ACE）下 chmod 造不出不可写、因而误红：改为 chmod 后探测目录是否真不可写，仍可写时 `t.skip("…ACL 环境下无法模拟不可写")` 并清理临时目录（`TMPDIR=/private/tmp` 下行为不变）。
 - `patch/series` 的三个补丁提交号更新为 `76dc288b` / `3179cb1f` / `708c29dc`：ZCode 侧这三个提交改写了作者邮箱（内容不变），旧提交号已不存在。
 - engineering-context：ZCode 依赖声明更新为 v2 接口清单；bots-webhook 事实卡保留 v1 会话语义结论（决策记录考古用）。
 - spec（`docs/spec/2026-10-27-zcode-sub-patch-tooling-eng-spec.md`）、ZCode 上游事实卡（`engineering-context/dependencies/ZCode/`）与依赖声明（`engineering-context/dependencies/ZCode.md`）。
+

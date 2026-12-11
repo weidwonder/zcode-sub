@@ -39,7 +39,8 @@ authority_refs:
     C --> D[运行验证]
     D -->|有问题| E[rollback-desktop.sh]
     E --> D2[恢复正式版]
-    U[上游 sync 新版] --> F[sync-upstream.sh]
+    U[上游 sync 新版] --> R[fork 稳定分支：旧 tip 打 tag patches/旧上游版本，rebase 到新上游并推回]
+    R --> F[sync-upstream.sh]
     F -->|冲突| F1[停止+打印冲突文件]
     F -->|通过| B
   ```
@@ -69,10 +70,10 @@ authority_refs:
 
 | 既有模块 / 机制 | 从哪知道它的 | 本次可能怎么碰到 | 卡片补了吗 |
 |---|---|---|---|
-| ZCode 桌面构建身份（production/preview 双轴） | `packages/desktop/scripts/desktop-product-identity.mjs:59-68` | build-desktop.sh 设环境变量选身份 | 本次新补 `dependencies/ZCode/构建身份与打包.md`（上游事实卡，落依赖目录） |
-| 强制升级门 maybeBlockStartupForForceUpdate | `packages/desktop/src/main/index.ts:2521-2532` | production 产物受其约束，报告评估 | 本次新补 `dependencies/ZCode/更新与强制升级.md`（同上） |
-| SQLite 迁移账本（schema_migration / tasks_schema_migration / project-storage schema_migration） | `packages/shared/src/sqlite-migrations/runner.ts:62-100` | 备份脚本在线备份这些库；报告结论 | 本次新补 `dependencies/ZCode/数据目录与迁移.md`（同上） |
-| 凭据加密 credentialCipherProvider（本地派生密钥，与签名无关） | `packages/services/src/credential/providers/credentialCipherProvider.ts:24-38` | 报告论证登录态保留 | 本次新补 `dependencies/ZCode/凭据与登录态.md`（同上） |
+| ZCode 桌面构建身份（production/preview 双轴） | `packages/desktop/scripts/desktop-product-identity.mjs#resolveDesktopProductFlavor` | build-desktop.sh 设环境变量选身份 | 本次新补 `dependencies/ZCode/构建身份与打包.md`（上游事实卡，落依赖目录） |
+| 强制升级门 maybeBlockStartupForForceUpdate | `packages/desktop/src/main/forceUpdateGuard.ts#maybeBlockStartupForForceUpdate`（调用条件在 `packages/desktop/src/main/index.ts` 的强更段） | production 产物受其约束，报告评估 | 本次新补 `dependencies/ZCode/更新与强制升级.md`（同上） |
+| SQLite 迁移账本（schema_migration / tasks_schema_migration / project-storage schema_migration） | `packages/shared/src/sqlite-migrations/runner.ts#migrateExclusive` | 备份脚本在线备份这些库；报告结论 | 本次新补 `dependencies/ZCode/数据目录与迁移.md`（同上） |
+| 凭据加密（钥匙串保存的随机主密钥，`enc:v2`；旧 `enc:v1` 读到即迁移） | `packages/shared/src/credential-security/systemCredentialCipher.ts#createSystemCredentialCipher` | 报告论证登录态保留；backup 带上 `credential-source` / `credential-secret` | 本次新补 `dependencies/ZCode/凭据与登录态.md`（同上） |
 
 （「pnpm workspace 构建链」与「~/.zcode 数据布局」两个视角已并入上表「构建身份与打包」「数据目录与迁移」两行的同名域卡。）
 
@@ -86,7 +87,7 @@ authority_refs:
 | FR-004 | `patch/rollback-desktop.sh`：列出 `<家目录>/projects/zcode-backups/apps/`（备份根 `ZCODE_BACKUP_ROOT` 可改）的可回滚快照；无参数恢复最近一份（或 `--from <快照路径>` 指定）；同样检测运行、mv 当前包到备份区（带 `rolledback-from-` 前缀）、mv 快照回 `/Applications`。支持 `--dry-run`。 |
 | FR-005 | `patch/sync-upstream.sh <ZCode源码目录>`：读 `patch/series` 唯一的 `branch <远端>/<分支>` 行（其他非注释行报错退出 1）；远端 `origin` 或补丁远端不存在时报错并给出 `git remote add` 命令；`git fetch origin` 与 `git fetch <补丁远端>`；从 `origin/main` 创建 `local/patched-<短SHA>` 分支（已存在则中止）；要 pick 的提交 = `git rev-list --reverse --no-merges $(git merge-base origin/main <ref>)..<ref>`（范围内有合并提交时告警跳过；为空时告警，仅建分支）；冲突即停（打印冲突文件清单，保留现场，退出码 4）；全部通过后跑 `pnpm typecheck`、`pnpm lint`，再把 `git diff --name-only --diff-filter=d origin/main..HEAD` 中的 `*.test.ts` / `*.test.tsx` 交给 `pnpm vitest run`（没有时告警跳过；任一失败退出 5）；Node 版本取 `origin/main:mise.toml` 的 [tools] node（读不到退出 1，工具链目录有该版本时 PATH 前置）；结尾打印下一步（build-desktop.sh）。git 命令一律带 `-c safe.directory='*'`。支持 `--dry-run`（不 fetch；打印新分支名、算出的提交清单、将跑的校验命令与选中的测试文件；本地没有补丁分支引用时报错提示先 fetch）。 |
 | FR-006 | `patch/README.md`：首次替换、上游更新、回滚三条流程的完整命令序列；两份身份方案的取舍依据（指向调查报告）；已知风险（强更门、TCC 重授权、降级数据损耗、备份位置）。 |
-| FR-008 | `patch/verify-migration-checksums.mjs <ZCode源码目录> [--zcode-root=...]`：复算三组迁移账本 checksum 并与用户库比对（会话库 24 条中 21 条精确复算 + 3 条动态构造 SKIP-DYN；任务索引 4 条；项目存储 2 条），三组账本任一含清单外条目即非零退出（任务索引豁免另两个 scope 的固定 id）——上游更新后替换安装前的降级门检。 |
+| FR-008 | `patch/verify-migration-checksums.mjs <ZCode源码目录> [--zcode-root=...]`：只以会话库、任务索引、项目存储三个迁移清单文件为锚点，按结构扫描迁移对象（带 `id` 字符串字面量，或在数组里以 `...` 展开的常量对象），对 `sql` / `checksumInput` / `previousIds` 受限求值（字符串、模板串、数组、本文件或 import 进来的常量）后按 runner 规则复算 checksum——带 sql 用 `sha256(sql.trim())`，带 checksumInput 用 `sha256(JSON.stringify(checksumInput))`；求不出的条目记 SKIP-DYN；与用户库账本逐条比对，任一 DIFF 或账本含源码清单外条目（EXTRA）即非零退出——上游更新后替换安装前的降级门检。 |
 | FR-007 | 调查报告 `docs/report/zcode-patched-build-compat.md`：覆盖任务书四大问（降级风险/登录凭据/强制升级门/推荐方案与回滚），结论全部附 `文件:行` 或实测输出作为证据；含「以 2026-10-27 库状态为准」的时效声明。 |
 
 ## 2. 数据模型 / 数据结构
@@ -132,7 +133,7 @@ authority_refs:
 | build-desktop.sh | `<ZCode源码目录>` `--identity preview\|production` `--skip-install` `--no-dmg` `--dry-run` | 0=成功并打印产物路径；1=失败（依赖缺失、构建失败）；dry-run 只打印命令 | 用户 |
 | install-desktop.sh | `<产物路径 .app/.dmg>` `--no-sign` `--yes` `--dry-run` | 0=安装完成；1=错误；3=目标 app 运行中（不杀，提示退出后重试） | 用户 |
 | rollback-desktop.sh | `[--from <快照>]` `--yes` `--dry-run` `--list` | 0=回滚完成；1=错误；3=运行中；`--list` 只列快照 | 用户 |
-| sync-upstream.sh | `<ZCode源码目录>` `--dry-run` | 0=同步+校验通过；1=环境错误；4=cherry-pick 冲突（现场保留）；5=typecheck/lint 失败 | 派发者 |
+| sync-upstream.sh | `<ZCode源码目录>` `--dry-run` | 0=同步+校验通过；1=环境错误（series 解析错、缺远端、读不到 mise.toml 版本、git 取数失败）；4=cherry-pick 冲突（现场保留）；5=typecheck/lint 失败或补丁测试失败 | 派发者 |
 | verify-migration-checksums.mjs | `<ZCode源码目录>` `--zcode-root=<目录>` | 0=可精确验证项全匹配（含 SKIP-DYN 标注）；1=DIFF/EXTRA 任一或取数/提取错误；解析方式：只以三个迁移清单文件为锚点按结构扫描迁移对象并受限求值（规则见脚本头注释） | 用户/派发者（上游更新后替换安装前必跑） |
 
 约定（全部脚本共同）：
@@ -200,7 +201,11 @@ authority_refs:
 | install 时目标运行中 | 退出 3，不杀进程 | 用户退出 ZCode 后重跑 |
 | install 中途失败（mv 后 ditto 前） | 报错并提示：旧包已在备份区，重跑 rollback-desktop.sh 恢复 | rollback |
 | sqlite3 不可用 | backup 退出 1 并提示安装 sqlite3（macOS 自带，异常环境才缺） | — |
-| cherry-pick 冲突 | 退出 4，保留现场 | 人工解冲突后 `git cherry-pick --continue` |
+| cherry-pick 冲突 | 退出 4，保留现场 | 首选：`git cherry-pick --abort` 并删掉本轮 `local/patched-*` 分支，回 fork 稳定分支 rebase 到新上游、解决冲突后推回，再重跑 sync；临时应急才在现场 `git cherry-pick --continue` |
+| `patch/series` 解析错（缺 branch 行、多行 branch、`!` 行或其他无法识别的行） | 退出 1，打印出错行 | 改 series 为唯一一行 `branch <远端>/<分支>` |
+| 源码仓库缺 `origin` 或补丁远端 | 退出 1，打印 `git remote add` 命令 | 按提示加远端后重跑 |
+| 读不到上游 `mise.toml` 的 `[tools]` node/pnpm 精确版本（x.y.z） | build/sync 退出 1 | 上游换了版本声明位置时改 `patch/lib.sh#mise_tool_version` |
+| 补丁测试失败或未被上游 vitest 配置选中（No test files found） | sync 退出 5，分支保留现场 | 修测试；未选中时在 fork 稳定分支把测试登记进上游测试清单（`scripts/engineering-test-files.json` 等）后重跑 |
 | 备份目标目录已存在 | 退出 2（防覆盖旧备份） | 换目录或删旧目录 |
 
 ## 6. 安全 / 鉴权 / 配置 / 不变量
@@ -246,6 +251,15 @@ authority_refs:
 |---|---|---|---|---|
 | `patch/*.sh` 默认路径（`REAL_HOME` / `TOOLCHAIN_ROOT`） | 写死作者家目录 `/Users/weidwonder`；工具链在 `<家>/projects/.toolchains` | `REAL_HOME=${ZCODE_REAL_HOME:-$HOME}`；`TOOLCHAIN_ROOT=${ZCODE_TOOLCHAIN_ROOT:-<家目录>/.cache/zcode-sub/toolchains}`（`<家目录>` = `ZCODE_REAL_HOME`，未设时为 `$HOME`） | 不兼容（用户 2026-10-28 拍板） | HOME 被重定向的环境设 `ZCODE_REAL_HOME=<真实家目录>`；想复用旧工具链设 `ZCODE_TOOLCHAIN_ROOT=<家目录>/projects/.toolchains`，否则可删旧目录（下次构建会重新下载约 40 MB） |
 
+2026-12-11 跟随上游 v4.2.0 的兼容取舍（结论待用户拍板）：
+
+| 对象 | 旧 | 新 | 结论 | 迁移 |
+|---|---|---|---|---|
+| `patch/series` 格式 | 逐行列补丁提交 SHA；`! <命令>` 行声明 cherry-pick 后的自定义校验 | 只写一行 `branch <远端>/<分支>`；提交由 sync 运行时按 `merge-base..ref` 算出；补丁测试从补丁改动的 `*.test.ts(x)` 自动挑选 | 待拍板（weidwonder） | 源码仓库加补丁远端 `git remote add fork https://github.com/weidwonder/ZCode`；补丁提交改在 fork 稳定分支 `feat/local-task-api` 维护 |
+| series 中的 `!` 行与无法识别的行 | `!` 行执行为校验命令；其他行当 SHA | 一律报错退出 1 | 待拍板（weidwonder） | 删除 `!` 行与 SHA 行，只留 `branch` 行 |
+| sync-upstream.sh 退出码 5 | 仅 typecheck/lint 失败 | 另含补丁测试失败（含测试未被上游 vitest 配置选中） | 待拍板（weidwonder） | 调用方按退出码 5 的新含义处置；补丁测试登记进上游测试清单 |
+| 工具链版本来源 | 脚本写死 Node / pnpm 版本 | 读源码根（sync 读 `origin/main`）`mise.toml` 的 `[tools]`；缺文件或版本不是 x.y.z 时 build/sync 退出 1 | 待拍板（weidwonder） | 上游声明位置变化时改 `patch/lib.sh#mise_tool_version` |
+
 ### 8.2 替换清单（Replacement Ledger，MUST）
 
 首版无被取代物（全新增）。2026-10-28 补登：
@@ -253,6 +267,14 @@ authority_refs:
 | 被取代物 | 类型 | 取代者 | 引用数 | 处置 | 核销 |
 |---|---|---|---|---|---|
 | 三个脚本（backup/install/rollback）写死的 `REAL_HOME`、两个脚本（build/sync）写死的 `TOOLCHAIN_ROOT` | 配置项 | `ZCODE_REAL_HOME` / `ZCODE_TOOLCHAIN_ROOT` 推导（§8.1） | 0（`patch/`、`scripts/`） | 删除 | ✅ |
+
+2026-12-11 补登：
+
+| 被取代物 | 类型 | 取代者 | 引用数 | 处置 | 核销 |
+|---|---|---|---|---|---|
+| `patch/series` 的 SHA 行与 `! <命令>` 行（sync-upstream.sh 的 custom_checks） | 文件格式 / 脚本逻辑 | 单行 `branch <远端>/<分支>` + 运行时提交计算与补丁测试自动挑选（§8.1） | 0（`patch/`、`scripts/`） | 删除 | ✅ |
+| build-desktop.sh / sync-upstream.sh 写死的 `NODE_VERSION` / `PNPM_VERSION` | 配置项 | `patch/lib.sh#mise_tool_version` 读上游 `mise.toml` | 0（`patch/`） | 删除 | ✅ |
+| verify-migration-checksums.mjs 的固定常量名 / 迁移 id 清单与 SKIP-SCOPE 豁免 | 脚本逻辑 | 按结构扫描三个迁移清单并受限求值（FR-008） | 0（`patch/`） | 删除 | ✅ |
 
 
 ### 8.3 数据迁移 / 灰度
@@ -272,7 +294,7 @@ authority_refs:
 | AC-007 | 调查报告覆盖任务书四大问且结论有出处；推荐方案与脚本默认值一致 | FR-007 |
 | AC-008 | `patch/README.md` 三条流程可直接照抄执行 | FR-006 |
 | AC-009 | 权限受限环境实测：EACCES 路径的报错包含 `dwc grant` 提示 | FR-001~005 |
-| AC-010 | verify-migration-checksums.mjs 对当前用户库实跑：exit 0，27 条 OK（会话库 21 + 任务索引 4 + 项目存储 2）、5 条 SKIP-DYN，与报告 §1.3 一致 | FR-008 |
+| AC-010 | verify-migration-checksums.mjs 对当前上游源码与用户库实跑：exit 0，无 DIFF、无 EXTRA，SKIP-DYN 条目不超出报告 §1.3 论证的范围（SQL 由函数调用或 `.map` 拼出的迁移） | FR-008 |
 
 **覆盖自查**：FR-001→AC-002/003/004；FR-002→AC-002/003/005；FR-003→AC-002/003/006；FR-004→AC-002/003/006；FR-005→AC-002/003/005；FR-006→AC-008；FR-007→AC-007；FR-008→AC-010；（流程性）AC-001/009→—。
 

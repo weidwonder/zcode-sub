@@ -9,7 +9,11 @@
 // 解析方式：只以下面 LISTS 的三个迁移清单文件为锚点，按结构扫描其中的迁移对象（含 id 字符串字面量，
 // 或在数组里以 ... 展开的常量对象），对 sql / checksumInput / previousIds 做受限求值：字符串、
 // 无插值或只插值标识符的模板串、数组、本文件或 import（相对路径 / #src / @zcode/<包>）进来的常量。
-// 其余表达式（函数调用、.map 等）记 SKIP-DYN。求值偏差只会表现为 DIFF 或 SKIP-DYN，不会把不一致判成 OK。
+// 其余表达式（函数调用、.map 等）记 SKIP-DYN。求值偏差只会表现为 DIFF、SKIP-DYN 或 EXTRA，不会把不一致判成 OK。
+// 已知盲区：条目的 id 或 ... 展开目标求不出时，该条目整条被跳过（不进源码清单），账本里有它就会误报 EXTRA；
+// 只解析具名 import（含 as 改名）与 export { … } from / export * from 转出，命名空间 import（X.CONST）、
+// 默认导入引用的常量扫不到，记 SKIP-DYN（作 id / 展开目标时按上一条处理）。
+// 只吞「求不出」（Dynamic）；词法错、文件结构异常等其他错误上抛，按门检失败退出 1。
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -311,7 +315,7 @@ function objectProps(obj) {
   for (const [a, b] of splitTop(toks, match, from + 1, to - 1)) {
     if (isP(toks[a], "...")) {
       let target;
-      try { target = evalExpr(mod, a + 1, b); } catch { continue; }
+      try { target = evalExpr(mod, a + 1, b); } catch (e) { if (!(e instanceof Dynamic)) throw e; continue; }
       if (target?.object) for (const [k, v] of objectProps(target)) props.set(k, v);
       continue;
     }
@@ -337,12 +341,14 @@ function migrationEntries(mod) {
     const props = objectProps({ mod, from: open, to: match.get(open) + 1 });
     if (!props.has("id") || !(props.has("sql") || props.has("checksumInput"))) continue;
     let id;
-    try { id = evalProp(props.get("id")); } catch { continue; }
+    try { id = evalProp(props.get("id")); } catch (e) { if (!(e instanceof Dynamic)) throw e; continue; }
     if (typeof id !== "string") continue;
     let previousIds = [];
     try {
       if (props.has("previousIds")) previousIds = evalProp(props.get("previousIds")).filter((x) => typeof x === "string");
-    } catch { /* 求不出时只少校验旧 id；账本里出现会记 EXTRA */ }
+    } catch (e) {
+      if (!(e instanceof Dynamic)) throw e; // 求不出时只少校验旧 id；账本里出现会记 EXTRA
+    }
     let checksum = null, skip = null;
     try {
       if (props.has("checksumInput")) checksum = sha256(JSON.stringify(evalProp(props.get("checksumInput"))));

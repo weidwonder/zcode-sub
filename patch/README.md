@@ -1,6 +1,6 @@
 # ZCode 补丁版工具链
 
-用开源 ZCode 源码 + 本地补丁构建桌面版，保留登录态与任务历史，替换或并存于正式版，并在上游发版后低成本跟上。上游基线、fork 稳定分支状态与装机版本只登记在 `../engineering-context/dependencies/ZCode.md` 的「上游快照状态」行，本文不写具体版本。
+用开源 ZCode 源码 + 本地补丁构建桌面版，保留登录态与任务历史，替换或并存于正式版，并在上游发版后低成本跟上。上游基线、fork 稳定分支状态与装机版本只登记在 `../engineering-context/dependencies/ZCode.md` 的「上游快照状态」行，本文不写基线版本。
 
 兼容性结论、身份方案对比与证据：`../docs/report/zcode-patched-build-compat.md`（下称「报告」）。本文只给操作步骤。
 
@@ -74,6 +74,7 @@ git -C <ZCode 源码目录> remote add origin https://github.com/zai-org/ZCode
 ```bash
 # 1. 在 fork 上把稳定分支 rebase 到新上游（冲突在这里解决，一次解决、以后复用）
 git -C <ZCode 源码目录> fetch origin && git -C <ZCode 源码目录> fetch fork
+# tag 必须打在 rebase 之前的旧 tip 上（此刻 fork/feat/local-task-api 指向的提交）；rebase 之后再打就成了新 tip
 git -C <ZCode 源码目录> tag patches/<旧上游版本> fork/feat/local-task-api   # 旧 tip 留档，可回看/回退
 git -C <ZCode 源码目录> switch -C feat/local-task-api fork/feat/local-task-api
 git -C <ZCode 源码目录> rebase origin/main                   # 冲突：解决后 git rebase --continue
@@ -106,7 +107,7 @@ patch/rollback-desktop.sh                        # 恢复最近一份
 patch/rollback-desktop.sh --from zcode-backups/apps/ZCode-<版本>-<时间戳>.app
 ```
 
-回滚只动 .app，不动 `~/.zcode` 数据。回滚到**更新**的正式版是向前方向，安全（报告 §5）；回滚到**更旧**的版本前先读下面「已知风险」第 4、9 条：旧版本不认识新版迁移与新版凭据格式（如 4.x 写的 `enc:v2` 凭据，3.x 读不出，需重新登录或用升级前的备份恢复 `v2/credentials.json`）。
+回滚只动 .app，不动 `~/.zcode` 数据。回滚到**更新**的正式版是向前方向，安全（报告 §5）；回滚到**更旧**的版本前先读下面「已知风险」第 4、9 条：旧版本不认识新版迁移与新版凭据格式（凭据改用钥匙串（`enc:v2`）的版本写过的凭据，更早的版本读不出，需重新登录或用升级前的备份恢复 `v2/credentials.json`；见凭据事实卡）。
 
 ### 数据恢复（仅在数据异常时）
 
@@ -129,5 +130,5 @@ cd <家目录>/projects/zcode-backups/<时间戳> && shasum -a 256 -c sha256sums
 6. **本座位不能装**：`/Applications` 写权限受限的环境（dwc 座位）跑 install 会报 EACCES——按提示 `dwc grant /Applications` 后由用户环境执行。
 7. **Node 工具链**：首次构建会下载上游 `mise.toml` `[tools]` 指定版本的 Node 到 `<家目录>/.cache/zcode-sub/toolchains/`（约 40 MB，npmmirror 镜像），不改全局 Node；位置可用 `ZCODE_TOOLCHAIN_ROOT` 改（见上「环境变量」）。上游若改了版本声明位置，脚本报错退出，改 `lib.sh#mise_tool_version`。
 8. **DMG 产物在受限沙箱环境不可得**：dwc 座位等 sandbox-exec 环境里 `hdiutil` 被拦截（ENXIO），electron-builder 的 DMG 阶段必败——属环境限制非脚本缺陷；zip 与 unpacked .app 不受影响。构建脚本提供 `--no-dmg` 显式走 zip 通路（跳过 DMG 与 bundle.mjs 收尾机械校验）；普通模式下 DMG 失败但 zip/.app 已产出时脚本打警告并算成功。`install-desktop.sh` 直接用 .app 产物，不依赖 DMG。
-9. **凭据在系统钥匙串（v4.2.0 起，源码层结论，未真机复核）**：凭据文件仍是 `~/.zcode/v2/credentials.json`，但新写入值是 `enc:v2:os:` 密文，密钥是 macOS 钥匙串条目「ZCode Credential Encryption」（账户名 = 凭据文件路径的 sha256），首次读取时旧 `enc:v1` 值自动迁移；目录用 `v2/credential-source`（内容 `os`）绑定到钥匙串，钥匙串不可用且目录未绑定时改用同目录 0600 私有文件 `v2/credential-secret`（凭据事实卡）。推论：(a) 钥匙串条目的访问控制跟创建它的应用签名走，官方签名版与 ad-hoc 签名的补丁版交替使用、或补丁版每次重装重签后，打开时可能弹钥匙串确认；(b) 目录已绑定钥匙串而读取失败时，ZCode 桌面版会把 `credentials.json` 备份为 `credentials.json.key-unavailable-<uuid>.bak` 后清空、需要重新登录；(c) `backup-zcode-data.sh` 会带上 `credential-source` / `credential-secret`，但钥匙串里的密钥备份带不走——os 来源的凭据备份只能在同一钥匙串条目仍在时恢复；(d) 回到不认识 `enc:v2` 的旧版本会丢登录（旧版把 `enc:v2` 值当明文用）。弹窗形态、拒绝授权时的实际分支需真机验证。
+9. **凭据在系统钥匙串（凭据改用钥匙串（`enc:v2`）的版本起，见 `../engineering-context/dependencies/ZCode/凭据与登录态.md`；源码层结论，未真机复核）**：凭据文件仍是 `~/.zcode/v2/credentials.json`，但新写入值是 `enc:v2:os:` 密文，密钥是 macOS 钥匙串条目「ZCode Credential Encryption」（账户名 = 凭据文件路径的 sha256），首次读取时旧 `enc:v1` 值自动迁移；目录用 `v2/credential-source`（内容 `os`）绑定到钥匙串，钥匙串不可用且目录未绑定时改用同目录 0600 私有文件 `v2/credential-secret`（凭据事实卡）。推论：(a) 钥匙串条目的访问控制跟创建它的应用签名走，官方签名版与 ad-hoc 签名的补丁版交替使用、或补丁版每次重装重签后，打开时可能弹钥匙串确认；(b) 目录已绑定钥匙串而读取失败时，ZCode 桌面版会把 `credentials.json` 备份为 `credentials.json.key-unavailable-<uuid>.bak` 后清空、需要重新登录；(c) `backup-zcode-data.sh` 会带上 `credential-source` / `credential-secret`，但钥匙串里的密钥备份带不走——os 来源的凭据备份只能在同一钥匙串条目仍在时恢复；(d) 回到不认识 `enc:v2` 的旧版本会丢登录（旧版把 `enc:v2` 值当明文用）。弹窗形态、拒绝授权时的实际分支需真机验证。
 10. **测试登记**：上游根 `vitest.config.ts` 只跑 `scripts/engineering-test-files.json` 清单与 `zcode-cua` 项目；补丁测试文件没被选中时 `sync-upstream.sh` 的 `pnpm vitest run <文件>` 报 No test files found（退出码 5）——在稳定分支上把测试登记进上游的测试清单。

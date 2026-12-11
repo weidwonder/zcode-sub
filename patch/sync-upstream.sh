@@ -11,13 +11,11 @@ SRC=""
 DRY_RUN=0
 PATCH_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib.sh
-source "$PATCH_DIR/lib.sh"
+source "$PATCH_DIR/lib.sh"   # log / die / ensure_writable / mise_tool_version
 SERIES_FILE="$PATCH_DIR/series"
 TOOLCHAIN_ROOT="${ZCODE_TOOLCHAIN_ROOT:-${ZCODE_REAL_HOME:-$HOME}/.cache/zcode-sub/toolchains}"
 BRANCH_PREFIX="local/patched"
 
-log() { printf '[patch] %s\n' "$*"; }
-die() { log "错误：$*"; exit 1; }
 g() { git -c safe.directory='*' "$@"; }
 
 while [[ $# -gt 0 ]]; do
@@ -46,13 +44,6 @@ done < "$SERIES_FILE"
 [[ "$PATCH_REF" == ?*/?* ]] || die "patch/series 的 branch 须写成 <远端>/<分支>，收到：$PATCH_REF"
 PATCH_REMOTE="${PATCH_REF%%/*}"
 
-# ---- 写权限预检（受限环境给 dwc grant 提示，不绕过）----
-ensure_writable() { # $1=将写入的目录 $2=用途
-  local d="$1"
-  if ! mkdir -p "$d" 2>/dev/null || [[ -e "$d" && ! -w "$d" ]]; then
-    die "无权限写入：${d}（$2）。若在 dwc 座位内，请在座位外执行：dwc grant $d"
-  fi
-}
 cd "$SRC"
 log "源码仓库：$SRC"
 log "补丁分支：${PATCH_REF}（来自 ${SERIES_FILE}）"
@@ -96,9 +87,11 @@ fi
 
 # ---- 要 cherry-pick 的提交：补丁分支相对其与上游的合并基 ----
 BASE="$(g merge-base origin/main "$PATCH_REF")" || die "origin/main 与 $PATCH_REF 没有共同祖先"
+# git 取数先落变量：失败即退出，不让进程替换吞掉退出码
+pick_list="$(g rev-list --reverse --no-merges "$BASE..$PATCH_REF")" || die "git rev-list $BASE..$PATCH_REF 失败"
+merges="$(g rev-list --merges --count "$BASE..$PATCH_REF")" || die "git rev-list --merges 失败"
 picks=()
-while IFS= read -r c; do [[ -n "$c" ]] && picks+=("$c"); done < <(g rev-list --reverse --no-merges "$BASE..$PATCH_REF")
-merges="$(g rev-list --merges --count "$BASE..$PATCH_REF")"
+while IFS= read -r c; do [[ -n "$c" ]] && picks+=("$c"); done <<< "$pick_list"
 if [[ "$merges" -gt 0 ]]; then
   log "警告：$PATCH_REF 在合并基之后有 $merges 个合并提交，已跳过（合并提交里的冲突解决不会带过来）；稳定分支应保持线性"
 fi
@@ -110,9 +103,15 @@ for p in ${picks[@]+"${picks[@]}"}; do
   log "  $(g log -1 --format='%h  %s' "$p")"
 done
 
-# 补丁改动过的测试文件（*.test.ts / *.test.tsx，已删除的不算）
-select_test_files() { # $1=起点 $2=终点
-  g diff --name-only --diff-filter=d "$1" "$2" | grep -E '\.test\.tsx?$' || true
+# 补丁改动过的测试文件（*.test.ts / *.test.tsx，已删除的不算）写入数组 tests；git diff 失败即退出
+collect_tests() { # $1=起点 $2=终点
+  local changed
+  changed="$(g diff --name-only --diff-filter=d "$1" "$2")" || die "git diff $1 $2 失败"
+  tests=()
+  while IFS= read -r t; do
+    [[ "$t" =~ \.test\.tsx?$ ]] && tests+=("$t")
+  done <<< "$changed"
+  return 0
 }
 announce_tests() { # 打印选中的测试或无测试警告；$@=测试文件
   if [[ $# -eq 0 ]]; then
@@ -123,8 +122,7 @@ announce_tests() { # 打印选中的测试或无测试警告；$@=测试文件
 }
 
 if [[ $DRY_RUN -eq 1 ]]; then
-  tests=()
-  while IFS= read -r t; do [[ -n "$t" ]] && tests+=("$t"); done < <(select_test_files "$BASE" "$PATCH_REF")
+  collect_tests "$BASE" "$PATCH_REF"
   log "dry-run 计划："
   log "  git switch -c ${BRANCH} origin/main"
   for p in ${picks[@]+"${picks[@]}"}; do log "  git cherry-pick $(g rev-parse --short "$p")"; done
@@ -142,8 +140,7 @@ for p in ${picks[@]+"${picks[@]}"}; do
     log "cherry-pick 冲突，停止。当前状态："
     g status --short
     g diff --name-only --diff-filter=U | sed 's/^/  冲突: /'
-    log "现场已保留（分支 ${BRANCH}）：解决冲突后 git cherry-pick --continue，或 git cherry-pick --abort 放弃本轮。"
-    log "更好的做法是在 fork 的 $PATCH_REF 上 rebase 到新上游并解决冲突（patch/README.md 流程二），再重跑本脚本。"
+    log "现场已保留（分支 ${BRANCH}）。首选：git cherry-pick --abort、删掉该分支，回 fork 稳定分支 rebase 到新上游并解决冲突后推回（patch/README.md 流程二），再重跑本脚本；临时应急才在现场解决后 git cherry-pick --continue。"
     exit 4
   fi
 done
@@ -153,8 +150,7 @@ log "> pnpm typecheck"
 pnpm typecheck || { log "typecheck 失败（分支 $BRANCH 保留现场）"; exit 5; }
 log "> pnpm lint"
 pnpm lint || { log "lint 失败（分支 $BRANCH 保留现场）"; exit 5; }
-tests=()
-while IFS= read -r t; do [[ -n "$t" ]] && tests+=("$t"); done < <(select_test_files origin/main HEAD)
+collect_tests origin/main HEAD
 announce_tests ${tests[@]+"${tests[@]}"}
 if [[ ${#tests[@]} -gt 0 ]]; then
   pnpm vitest run "${tests[@]}" || { log "补丁测试失败（分支 $BRANCH 保留现场）"; exit 5; }

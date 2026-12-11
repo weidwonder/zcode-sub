@@ -13,9 +13,9 @@ authority_refs:
 
 > 调查对象：开源 ZCode 源码（`/Users/weidwonder/projects/ZCode`，origin/main 3c5b2276 = 3.16.2，2026-10-20 sync）与用户当前安装（`/Applications/ZCode.app` = 3.16.3，官方签名 8A5X4JJ39T）。
 > 方法边界：只读开源源码 + 用户数据目录元数据 + 只读 SQLite 查询；**未**解包/反编译官方安装包（asar/字节码未触碰）；对生产 API 只发起了客户端启动时的标准配置查询。
-> **时效声明**：§1–§7 是 2026-10-27 在 3.16.2 源码 + 3.16.3 用户库上做的调查，文中版本号与行号是**验证时的版本**；当前上游基线的复核结论在 §0（v4.2.0 源码层，未真机复核的条目逐条标注）。上游快照与服务端状态的权威登记处在 `engineering-context/dependencies/ZCode.md` 的状态行；上游后续 sync 可能改变迁移清单，届时用 `patch/verify-migration-checksums.mjs` 重验。
+> **时效声明**：「结论速览」与 §1–§7 是 2026-10-27 在 3.16.2 源码 + 3.16.3 用户库上做的调查，文中版本号与行号是**验证时的版本**；§0 是 2026-12-11 对当时上游基线（v4.2.0）的源码层复核记录，未真机复核的条目逐条标注。当前上游基线以 `engineering-context/dependencies/ZCode.md` 的状态行为准，基线再变时 §0 也只是历史记录。上游快照与服务端状态的权威登记处在 `engineering-context/dependencies/ZCode.md` 的状态行；上游后续 sync 可能改变迁移清单，届时用 `patch/verify-migration-checksums.mjs` 重验。
 
-## 0. v4.2.0 源码层复核（2026-12-11）
+## 0. 2026-12-11 上游基线源码层复核记录（v4.2.0）
 
 方法：只读上游 v4.2.0 源码（origin/main 82a618d4，`git show` / `git diff 3c5b2276 origin/main`）+ 对用户库只读跑门检脚本；**未在真机构建、安装或启动 v4.2.0 补丁版**。每条结论的 cite 在对应事实卡（`engineering-context/dependencies/ZCode/`）。
 
@@ -32,6 +32,8 @@ authority_refs:
 
 
 ## 结论速览
+
+> 本节是 2026-10-27 在 3.16.2 上的结论（受上方时效声明约束）；2026-12-11 的复核结果看 §0，其中登录态一项结论已改变。
 
 | 问题 | 结论 |
 |---|---|

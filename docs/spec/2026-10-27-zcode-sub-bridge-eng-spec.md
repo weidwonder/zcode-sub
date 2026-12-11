@@ -2,7 +2,7 @@
 lifecycle: active
 superseded_by: ''
 archived: ''
-last_confirmed: 2026-10-28
+last_confirmed: 2026-12-11
 authority_refs:
   - 'zcode-sub CLI 命令面（setup/run/send/wait/result/resume/stop/list/models/model/mcp）'
   - '状态目录布局（ZCODE_SUB_HOME 下 config.json、tasks/<name>.json 分片、mailboxes/*.jsonl）'
